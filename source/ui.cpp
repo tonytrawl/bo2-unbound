@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "workshop_bundle.hpp"
 #include "config.hpp"
 #include "input.hpp"
 #include "plugin_policy.hpp"
@@ -183,6 +184,10 @@ bool Ui::initialize(std::string& error){
     if(SDL_Texture* artwork=IMG_LoadTexture(renderer_,"fs:/vol/content/assets/protarium_network.png")){
         SDL_SetTextureBlendMode(artwork,SDL_BLENDMODE_BLEND);
         pluginArtwork_["PROTARIUM"]=artwork;
+    }
+    if(SDL_Texture* artwork=IMG_LoadTexture(renderer_,"fs:/vol/content/assets/starpad.png")){
+        SDL_SetTextureBlendMode(artwork,SDL_BLENDMODE_BLEND);
+        pluginArtwork_["STARPAD"]=artwork;
     }
     // Audio is optional and memory-backed. It keeps playing during network and
     // install workers without any music-file reads or UI-frame polling.
@@ -1510,12 +1515,12 @@ void Ui::localModManager(const std::vector<LocalModInventoryItem>& mods,
 
 void Ui::workshopHeader(WorkshopTab tab){
     text(bold38_,"Workshop",244,116,White,500);
-    text(regular18_,tab==WorkshopTab::Plugins?"The plugins that power your setup.":tab==WorkshopTab::CustomPackages?
+    text(regular18_,tab==WorkshopTab::Plugins?"Apps and plugins for your Wii U.":tab==WorkshopTab::CustomPackages?
          "Install ZIP packages from your SD card.":tab==WorkshopTab::Mods?"Download and manage mods for "+std::string(gameName(config::activeGame))+".":"Community-made maps for "+std::string(gameName(config::activeGame))+".",244,173,Muted,1008);
     const SDL_Rect tabs{476,122,776,48};
     roundRect(tabs,8,PanelBorder);
     roundRect({tabs.x+1,tabs.y+1,tabs.w-2,tabs.h-2},7,darkColor());
-    const char* labels[]={"Plugins","Custom Maps","Mods","Custom Packages"};
+    const char* labels[]={"Apps/Plugins","Custom Maps","Mods","Custom Packages"};
     const int widths[]={180,210,140,246};int tabX=tabs.x;
     for(int i=0;i<4;++i){
         const SDL_Rect segment{tabX,tabs.y,widths[i],tabs.h};tabX+=widths[i];
@@ -1613,7 +1618,7 @@ void Ui::workshopContent(WorkshopTab tab,const std::vector<MapPack>& maps,const 
     const SDL_Rect symbol{728,312,40,40};SDL_RenderCopy(renderer_,icon,nullptr,&symbol);
     text(bold28_,mods?"No mods available yet":"No custom maps available yet",748,404,White,900,true);
     text(regular22_,"Check back for community releases.",748,455,LightText,900,true);
-    text(regular18_,mods?"Installed mods can be managed from Mod Manager.":"Use the Plugins tab to manage your Aroma plugins.",748,512,Muted,900,true);
+    text(regular18_,mods?"Installed mods can be managed from Mod Manager.":"Use Apps/Plugins to manage your Wii U apps and plugins.",748,512,Muted,900,true);
     suppressedTouchButtons_|=button::A;
     footer({{"DPAD-LR","Switch tab"},{"X/1","Refresh"},{"B","HQ"}});present();
 }
@@ -1659,7 +1664,7 @@ void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,
     scrollBar(clip,scrollOffset,pluginCatalogMaximumScroll_);
     SDL_SetRenderDrawColor(renderer_,43,49,53,255);SDL_RenderDrawLine(renderer_,848,239,848,643);
     if(plugins.empty()){
-        wrapped(regular22_,"No plugin listings are available. Try refreshing the Workshop.",{244,274,574,144},LightText);
+        wrapped(regular22_,"No apps or plugins are available. Try refreshing the Workshop.",{244,274,574,144},LightText);
     }else{
         const std::size_t i=std::min(selected,plugins.size()-1);
         const auto& plugin=plugins[i];
@@ -1676,11 +1681,11 @@ void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,
            (i>=releaseReady.size()||!releaseReady[i]))
             text(regular18_,"Latest release check unavailable",878,512,Muted,364);
         const SDL_Rect open{878,558,364,54};
-        primaryAction(open,"Manage plugin",!navigationFocused_);
+        primaryAction(open,plugin.appBundle?"Manage app":"Manage plugin",!navigationFocused_);
         touchTarget(open,TouchActionKind::PluginRow,int(i));
         text(regular18_,"Review releases and auto-update settings",878,625,Muted,364);
     }
-    footer({{"A","Open plugin"},{"UP/DN","Navigate"},{"DPAD-LR","Switch tab"},{"X/1","Refresh"},{"B","HQ"}});present();
+    footer({{"A","Open item"},{"UP/DN","Navigate"},{"DPAD-LR","Switch tab"},{"X/1","Refresh"},{"B","HQ"}});present();
 }
 
 void Ui::pluginDetails(const WorkshopPlugin& plugin,const PluginRelease* release,
@@ -1717,8 +1722,11 @@ void Ui::pluginDetails(const WorkshopPlugin& plugin,const PluginRelease* release
     text(regular18_,"Status",984,top+22,Muted);flowText(regular18_,state,984,top+48,244,stateColor);
     text(regular18_,"Installed",984,top+105,Muted);text(bold20_,installed,984,top+129,White,244);
     text(regular18_,cachedRelease?"Cached release":"Latest",984,top+167,Muted);text(bold20_,release?release->version:"Check unavailable",984,top+191,release?LightText:Muted,244);
-    int y=top+heroHeight+28;text(bold20_,"Managed Aroma files",268,y,White);y+=37;
-    for(const auto& path:plugin.managedPaths)y+=flowText(regular18_,"sd:/"+path,268,y,960,LightText)+8;
+    int y=top+heroHeight+28;text(bold20_,plugin.appBundle?"Install to SD card":"Managed Aroma files",268,y,White);y+=37;
+    if(plugin.key=="STARPAD"){
+        for(const char* path:{"sd:/wiiu/apps/AchievementCentreGX2.wuhb","sd:/wiiu/environments/aroma/plugins/AchievementPlugin.wps","sd:/wiiu/achievements/"})
+            y+=flowText(regular18_,path,268,y,960,LightText)+8;
+    }else for(const auto& path:plugin.managedPaths)y+=flowText(regular18_,"sd:/"+path,268,y,960,LightText)+8;
     y+=16;text(bold20_,"Restart after installing",268,y,accentColor());y+=35;
     std::string restartNote="A full console/Aroma restart is required after installing or updating this plugin.";
     if(plugin.key=="PROTARIUM")
@@ -1731,7 +1739,7 @@ void Ui::pluginDetails(const WorkshopPlugin& plugin,const PluginRelease* release
     if(!feedStatus.empty()){text(bold20_,"Release check",268,y,White);y+=35;y+=flowText(regular18_,feedStatus,268,y,960,release&&!cachedRelease?Muted:accentColor())+28;}
     if(!notice.empty()){text(bold20_,"Status message",268,y,White);y+=35;y+=flowText(regular18_,notice,268,y,960,LightText)+28;}
     pluginDetailsMaximumScroll_=std::max(0,y+scrollOffset-574);
-    SDL_RenderSetClipRect(renderer_,nullptr);header("Workshop plugin");SDL_Rect actionBar{244,588,1008,70};SDL_SetRenderDrawColor(renderer_,13,18,22,255);SDL_RenderFillRect(renderer_,&actionBar);
+    SDL_RenderSetClipRect(renderer_,nullptr);header(plugin.appBundle?"Workshop app":"Workshop plugin");SDL_Rect actionBar{244,588,1008,70};SDL_SetRenderDrawColor(renderer_,13,18,22,255);SDL_RenderFillRect(renderer_,&actionBar);
     std::string installLabel="INSTALL";if(status.presence==PluginPresence::Managed)installLabel=release&&release->revision>status.installedRevision?"UPDATE":"REINSTALL";else if(status.presence==PluginPresence::Unmanaged)installLabel="REPLACE & MANAGE";else if(status.presence==PluginPresence::Damaged)installLabel=status.repairable?"REPAIR":"RECOVERY INFO";
     const bool startupAutoUpdateSupported=supportsStartupPluginAutoUpdate(plugin);
     const std::string updateLabel=!startupAutoUpdateSupported

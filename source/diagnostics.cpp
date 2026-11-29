@@ -1,4 +1,5 @@
 #include "diagnostics.hpp"
+#include "workshop_bundle.hpp"
 #include "config.hpp"
 
 #if defined(__WIIU__)
@@ -149,7 +150,8 @@ std::string setting(const std::string& text, const std::string& wanted) {
 
 std::string pluginPath(const std::string& path) {
     static const std::string prefix = "wiiu/environments/aroma/";
-    if (!safeRelativePath(path) || path.rfind(prefix, 0) != 0 || path.size() <= prefix.size()) return {};
+    if (!validWorkshopArchivePath(path, true)) return {};
+    if (path.rfind(prefix, 0) != 0) return workshopSdTargetPath(path);
     return std::string(config::AromaRoot) + "/" + path.substr(prefix.size());
 }
 

@@ -1,4 +1,5 @@
 #include "map_packs.hpp"
+#include "workshop_bundle.hpp"
 #include "platform.hpp"
 #include "config.hpp"
 #include "io_buffer.hpp"
@@ -2190,7 +2191,8 @@ std::string pluginPreinstallReceiptPath(const WorkshopPlugin& plugin) {
 
 std::string pluginTargetPath(const std::string& archivePath) {
     static const std::string Prefix = "wiiu/environments/aroma/";
-    if (archivePath.rfind(Prefix, 0) != 0 || archivePath.size() <= Prefix.size()) return {};
+    if (!validWorkshopArchivePath(archivePath, true)) return {};
+    if (archivePath.rfind(Prefix, 0) != 0) return workshopSdTargetPath(archivePath);
     return std::string(config::AromaRoot) + "/" + archivePath.substr(Prefix.size());
 }
 
@@ -2463,7 +2465,7 @@ bool validatePluginZip(const std::string& archive, const WorkshopPlugin& plugin,
                        std::string& error) {
     expandedBytes = 0;
     if (release.pluginKey != plugin.key || release.files.size() != plugin.managedPaths.size() ||
-        release.files.empty() || release.files.size() > config::MaxPluginFiles) {
+        release.files.empty() || release.files.size() > workshopFileLimit(plugin)) {
         error = "The plugin release does not match its curated catalog entry";
         return false;
     }
@@ -2484,7 +2486,7 @@ bool validatePluginZip(const std::string& archive, const WorkshopPlugin& plugin,
     if (!zip) { error = "Downloaded plugin package is not a readable ZIP"; return false; }
     std::unordered_set<std::string> seen;
     const zip_int64_t count = zip_get_num_entries(zip, ZIP_FL_UNCHANGED);
-    if (count <= 0 || static_cast<unsigned long long>(count) > config::MaxPluginFiles + 16) {
+    if (count <= 0 || static_cast<unsigned long long>(count) > workshopFileLimit(plugin) + 16) {
         error = "Plugin ZIP contains an invalid number of entries";
         zip_close(zip);
         return false;
@@ -2523,8 +2525,8 @@ bool validatePluginZip(const std::string& archive, const WorkshopPlugin& plugin,
         if (expectedFile == expected.end() || expectedFile->second->archivePath != name ||
             !seen.insert(key).second || !(info.valid & ZIP_STAT_SIZE) ||
             info.size != expectedFile->second->bytes ||
-            expandedBytes > config::MaxPluginExpandedBytes ||
-            info.size > config::MaxPluginExpandedBytes - expandedBytes) {
+            expandedBytes > workshopExpandedByteLimit(plugin) ||
+            info.size > workshopExpandedByteLimit(plugin) - expandedBytes) {
             error = "Plugin ZIP contains an undeclared, duplicate, or incorrectly sized file: " + name;
             zip_close(zip);
             return false;
@@ -4698,7 +4700,7 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
     struct stat archiveInfo{};
     if (stat(archive.c_str(), &archiveInfo) != 0 || !S_ISREG(archiveInfo.st_mode) ||
         static_cast<std::uint64_t>(archiveInfo.st_size) != release.compressedBytes ||
-        release.compressedBytes > config::MaxPluginArchiveBytes) {
+        release.compressedBytes > workshopArchiveByteLimit(plugin)) {
         error = "The plugin ZIP does not match its declared download size";
         return false;
     }
@@ -4746,8 +4748,8 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
         }
         if (present) {
             const auto size = static_cast<unsigned long long>(info.st_size);
-            if (existingBytes > config::MaxPluginExpandedBytes ||
-                size > config::MaxPluginExpandedBytes - existingBytes) {
+            if (existingBytes > workshopExpandedByteLimit(plugin) ||
+                size > workshopExpandedByteLimit(plugin) - existingBytes) {
                 error = "Existing plugin files exceed the safety limit";
                 return false;
             }
@@ -4800,7 +4802,7 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
     zip_t* zip = zip_open(archive.c_str(), ZIP_RDONLY, &zipError);
     if (!zip) return failAndRecover("Could not reopen the verified plugin ZIP");
     InstallProgress installProgress{&progress, expandedBytes, 0, {}};
-    installProgress.report("Preparing Aroma plugin files...");
+    installProgress.report(plugin.appBundle?"Preparing the app and plugin bundle...":"Preparing Aroma plugin files...");
     for (const auto& file : release.files) {
         const zip_int64_t index = zip_name_locate(zip, file.archivePath.c_str(), 0);
         if (index < 0) {
@@ -4858,7 +4860,7 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
             return failAndRecover("Could not safely stage " + file.archivePath);
         }
     }
-    installProgress.finishing("Activating the verified Aroma plugin files...");
+    installProgress.finishing(plugin.appBundle?"Activating the verified app and plugin files...":"Activating the verified Aroma plugin files...");
     if (zip_close(zip) != 0)
         return failAndRecover("Could not close the plugin ZIP cleanly");
 

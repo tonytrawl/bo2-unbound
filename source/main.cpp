@@ -1,4 +1,5 @@
 #include "map_packs.hpp"
+#include "workshop_bundle.hpp"
 #include "config.hpp"
 #include "sd_package.hpp"
 #include "touch_scroll.hpp"
@@ -318,7 +319,7 @@ bool parsePluginFeedText(const std::string& text,const WorkshopPlugin& plugin,
         error=parseErrors.empty()?"Plugin release feed is invalid":parseErrors.front();
         return false;
     }
-    if(release.compressedBytes>config::MaxPluginArchiveBytes){
+    if(release.compressedBytes>workshopArchiveByteLimit(plugin)){
         error="Plugin release exceeds HQ's package-size limit";
         return false;
     }
@@ -335,9 +336,15 @@ bool fetchTrustedPluginRelease(const WorkshopPlugin& plugin,PluginRelease& relea
         cachedReady=parsePluginFeedText(cachedText,plugin,cachedRelease,cachedError);
 
     std::string remoteText,remoteError;PluginRelease remoteRelease;
-    const bool downloaded=prefetchedText
-        ? (remoteText=*prefetchedText,true)
-        : fetchSharedManifest(remoteText,remoteError);
+    bool bundledRelease=false;
+    bool downloaded=false;
+    if(plugin.appBundle){
+        downloaded=downloadText(plugin.releaseFeedUrl,remoteText,remoteError);
+        if(!downloaded&&!cachedReady&&plugin.key=="STARPAD"){
+            downloaded=readTextFile("fs:/vol/content/catalogs/starpad-release.txt",remoteText,config::MaxManifestBytes);
+            bundledRelease=downloaded;
+        }
+    }else downloaded=prefetchedText ? (remoteText=*prefetchedText,true) : fetchSharedManifest(remoteText,remoteError);
     const bool remoteReady=downloaded&&parsePluginFeedText(remoteText,plugin,remoteRelease,remoteError);
     if(!remoteReady){
         if(cachedReady){release=cachedRelease;status="Using cached release data; publisher feed: "+remoteError;return true;}
@@ -360,25 +367,28 @@ bool fetchTrustedPluginRelease(const WorkshopPlugin& plugin,PluginRelease& relea
     release=remoteRelease;bool changed=false;std::string cacheError;
     if(!cacheTextOnlyWhenChanged(cachePath,remoteText,config::MaxManifestBytes,changed,cacheError))
         status="Release ready, but it could not be cached: "+cacheError;
-    else status=changed?"Latest verified release metadata loaded.":"Release metadata is unchanged and ready.";
+    else status=bundledRelease?"Included release v0.8.31 is ready. Refresh to check for newer releases.":
+        changed?"Latest verified release metadata loaded.":"Release metadata is unchanged and ready.";
     return true;
 }
 
 std::vector<WorkshopPlugin> builtInPlugins(){
     std::vector<std::string> errors;
-    return parsePluginCatalog(BuiltInPluginCatalog,&errors);
+    std::string bundledApps;
+    readTextFile("fs:/vol/content/catalogs/starpad-catalog.txt",bundledApps,config::MaxManifestBytes);
+    return parsePluginCatalog(std::string(BuiltInPluginCatalog)+bundledApps,&errors);
 }
 
 bool loadWorkshopCatalog(Ui& ui,std::vector<WorkshopPlugin>& plugins,std::string& warning,
                          bool requestRefresh){
     if(requestRefresh)
-        ui.loading("Refreshing Plugin Workshop","Checking for new curated listings...",15);
+        ui.loading("Refreshing Apps/Plugins","Checking for new curated listings...",15);
     warning.clear();plugins.clear();
     const auto ensureRequiredBuiltIns=[](std::vector<WorkshopPlugin>& parsed){
         const auto builtIns=builtInPlugins();
         std::vector<WorkshopPlugin> merged;
         merged.reserve(parsed.size()+3);
-        for(const char* key:{"GAMEPAD_MIC_REDIRECT","PROTARIUM"}){
+        for(const char* key:{"STARPAD","GAMEPAD_MIC_REDIRECT","PROTARIUM"}){
             const auto required=std::find_if(builtIns.begin(),builtIns.end(),[&](const WorkshopPlugin& plugin){
                 return plugin.key==key;
             });
@@ -388,7 +398,7 @@ bool loadWorkshopCatalog(Ui& ui,std::vector<WorkshopPlugin>& plugins,std::string
             const auto key=lowerKey(plugin.key);
             const bool required=key=="unbound_mod_link"||
                                 std::find(plugin.managedPaths.begin(),plugin.managedPaths.end(),"wiiu/environments/aroma/plugins/BO2-Unbound-Redirector.wps")!=plugin.managedPaths.end()||
-                                key=="gamepad_mic_redirect"||
+                                key=="gamepad_mic_redirect"||key=="starpad"||
                                 isProtariumPlugin(plugin);
             if(!required)merged.push_back(std::move(plugin));
         }
@@ -427,6 +437,7 @@ bool loadWorkshopCatalog(Ui& ui,std::vector<WorkshopPlugin>& plugins,std::string
         }
     }
     plugins=builtInPlugins();
+    ensureRequiredBuiltIns(plugins);
     warning=requestRefresh
         ? "Could not refresh the catalog; showing HQ's included listings. "+remoteError
         : "Showing included listings. Press X to check for new plugins.";
@@ -489,7 +500,7 @@ bool downloadAndInstallPlugin(Ui& ui,PluginRuntime& runtime,bool replaceUnmanage
        static_cast<unsigned long long>(info.st_size)!=runtime.release.compressedBytes){
         std::remove(archive.c_str());error="The verified plugin download did not match its declared size";return false;
     }
-    ui.installLoading("Installing "+runtime.plugin.name,"Preparing a verified Aroma install...",0);
+    ui.installLoading("Installing "+runtime.plugin.name,runtime.plugin.appBundle?"Preparing the verified app and plugin bundle...":"Preparing a verified Aroma install...",0);
     ProgressCallback installProgress=[&ui,&runtime](const std::string&,const std::string& detail,int percent){
         ui.installLoading("Installing "+runtime.plugin.name,detail,percent);
     };

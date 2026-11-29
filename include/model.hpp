@@ -110,6 +110,7 @@ struct WorkshopPlugin {
     // Exact ZIP paths approved by the Unbound-owned catalog. The developer's
     // release feed cannot expand this write allowlist.
     std::vector<std::string> managedPaths;
+    bool appBundle = false;
 };
 
 struct PluginFile {

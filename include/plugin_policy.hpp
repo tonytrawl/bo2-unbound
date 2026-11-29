@@ -9,7 +9,8 @@ namespace unbound {
 inline bool supportsStartupPluginAutoUpdate(const WorkshopPlugin& plugin) {
     return plugin.key == "UNBOUND_MOD_LINK" ||
            plugin.key == "GAMEPAD_MIC_REDIRECT" ||
-           plugin.key == "PROTARIUM";
+           plugin.key == "PROTARIUM" ||
+           plugin.key == "STARPAD";
 }
 
 // Read the local setting before this gate. OFF must never fetch a publisher's

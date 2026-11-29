@@ -14,7 +14,7 @@
 
 ---
 
-HQ finds your supported game and official update, detects its region, language, and internal/USB storage location, and offers the right Unbound files. v1.5 brings dedicated Workshop tabs for **Plugins, Custom Maps, Mods and Custom Packages**, simpler update confirmations, and support ZIPs with Wii U crash logs.
+HQ finds your supported game and official update, detects its region, language, and internal/USB storage location, and offers the right Unbound files. v1.5 brings dedicated Workshop tabs for **Apps/Plugins, Custom Maps, Mods and Custom Packages**, simpler update confirmations, and support ZIPs with Wii U crash logs.
 
 <div align="center">
 
@@ -38,7 +38,7 @@ HQ finds your supported game and official update, detects its region, language, 
 - Detect supported regional titles, language folders, and updates on USB or internal NAND.
 - Update HQ, install Core and optional map packs, and launch a supported installed or disc copy of the selected game.
 - Show available **Core and installed map-pack updates in one Update all prompt**, with sizes and estimated download/install times. The initial install picker stays available for setting things up.
-- Install and manage **Plugins, Custom Maps, Mods and Custom Packages** from Workshop.
+- Install and manage **Apps/Plugins, Custom Maps, Mods and Custom Packages** from Workshop.
 - Offer the optional **Supply Run** minigame during downloads and installs, including SD installs. Turn it off for a centered progress bar and extra details.
 - Export HQ reports and available Wii U crash/DSI logs together as one ZIP.
 
@@ -82,7 +82,7 @@ Workshop now has four tabs:
 
 | Tab | What you can do |
 | --- | --- |
-| **Plugins** | Install, repair and manage Aroma plugins and their update preferences. |
+| **Apps/Plugins** | Install, repair and manage Wii U apps, Aroma plugins and their update preferences. |
 | **Custom Maps** | Browse and install community maps for the selected game. |
 | **Mods** | Install, update or reinstall mods for the selected game. |
 | **Custom Packages** | Browse your SD folders and choose a ZIP to install yourself. |

@@ -221,6 +221,9 @@ test:
 	@./install_discovery_tests
 	@rm -f install_discovery_tests
 test-zip:
+	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/workshop_bundle_tests.cpp source/model.cpp source/sha256.cpp -lzip -o workshop_bundle_tests
+	@./workshop_bundle_tests
+	@rm -f workshop_bundle_tests
 	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/support_archive_tests.cpp source/model.cpp -lzip -o support_archive_tests
 	@./support_archive_tests
 	@rm -f support_archive_tests
@@ -238,7 +241,7 @@ else
 .PHONY: all
 DEPENDS := $(OFILES:.o=.d)
 all: $(OUTPUT).wuhb
-$(OUTPUT).wuhb: $(OUTPUT).rpx
+$(OUTPUT).wuhb: $(OUTPUT).rpx $(WUHB_DEPS)
 $(OUTPUT).rpx: $(OUTPUT).elf
 $(OUTPUT).elf: $(OFILES)
 $(OFILES_SRC): $(HFILES_BIN)

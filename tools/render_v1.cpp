@@ -12,6 +12,8 @@
 #include "ui.hpp"
 #include "input.hpp"
 #include "config.hpp"
+#include <fstream>
+#include <iterator>
 #include <SDL2/SDL_image.h>
 #include <filesystem>
 #include <iostream>
@@ -287,10 +289,29 @@ int main(int argc,char** argv){
  ui.loading("Checking saved package","Verifying the saved ZIP before use.",40,true,"Cancel verification");
  if(ui.waitingGameActive()||!tap(640,690,TouchActionKind::Button,int(button::B)))return 29;
  ui.setNavigation(4,false);
- ui.support("UNBOUND HQ SUPPORT\nHQ version: 1.5 / r66\nGame: Black Ops II\n\nSUPPORT EXPORT\nHQ reports and available Wii U crash logs are saved together.\nConsole log source: /storage_slc/sys/logs/\nZIP: sd:/wiiu/apps/Unbound-HQ/support-report.zip\nOriginal console logs are kept.\n",0,"");
+ ui.support("UNBOUND HQ SUPPORT\nHQ version: 1.5 / r67\nGame: Black Ops II\n\nSUPPORT EXPORT\nHQ reports and available Wii U crash logs are saved together.\nConsole log source: /storage_slc/sys/logs/\nZIP: sd:/wiiu/apps/Unbound-HQ/support-report.zip\nOriginal console logs are kept.\n",0,"");
  if(!capture("support-export-zip")||!tap(150,690,TouchActionKind::Button,int(button::A)))return 76;
  ui.modal("Install complete","Your update is ready. Restart your console to load the updated plugins.",false,"OK");
  if(ui.waitingGameActive()||!capture("dialog"))return 21;
+ std::ifstream catalogFile("workshop-plugins.txt");
+ const std::string starCatalog((std::istreambuf_iterator<char>(catalogFile)),{});
+ auto starApps=parsePluginCatalog(starCatalog);
+ const auto star=std::find_if(starApps.begin(),starApps.end(),[](const auto& item){return item.key=="STARPAD";});
+ if(starApps.size()!=3||star==starApps.end()||!star->appBundle)return 80;
+ std::rotate(starApps.begin(),star,star+1);
+ std::ifstream releaseFile("content/catalogs/starpad-release.txt");
+ const std::string starFeed((std::istreambuf_iterator<char>(releaseFile)),{});
+ PluginRelease starRelease;
+ if(!parsePluginRelease(starFeed,starApps[0],starRelease))return 81;
+ ui.setNavigation(2,false);
+ ui.pluginCatalog(starApps,{{},{},{}},{true,true,true},0,0,"",{true,true,true});
+ if(!capture("workshop-apps-plugins-starpad")||!tap(1050,580,TouchActionKind::PluginRow,0)||
+    !tap(573,146,TouchActionKind::WorkshopTab,0))return 82;
+ ui.pluginDetails(starApps[0],&starRelease,{},false,0,0,"", "Release v0.8.31 is ready.");
+ if(!capture("workshop-starpad-details")||!tap(490,620,TouchActionKind::PluginAction,0))return 83;
+ config::activeGame=Game::Ghosts;
+ ui.pluginCatalog(starApps,{{},{},{}},{true,true,true},0,0,"",{true,true,true});
+ if(!capture("workshop-apps-plugins-starpad-ghosts"))return 84;
  ui.shutdown();
  std::cout<<"Actual UI screenshots and touch routes passed, including fullscreen installation isolation\n";
  return 0;

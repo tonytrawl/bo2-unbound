@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "workshop_bundle.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -601,22 +602,6 @@ std::vector<WorkshopMod> parseWorkshop(const std::string& text, std::vector<std:
 
 namespace {
 
-bool validPluginArchivePath(const std::string& path) {
-    static constexpr const char* PluginPrefix =
-        "wiiu/environments/aroma/plugins/";
-    static constexpr const char* ModulePrefix =
-        "wiiu/environments/aroma/modules/";
-    if (!safeRelativePath(path)) return false;
-    const auto validLeaf = [&path](const char* prefix, const char* suffix) {
-        const std::string root(prefix);
-        if (path.rfind(root, 0) != 0 || path.size() <= root.size()) return false;
-        const std::string leaf = path.substr(root.size());
-        return leaf.find('/') == std::string::npos &&
-               leaf.size() > std::char_traits<char>::length(suffix) &&
-               leaf.rfind(suffix) == leaf.size() - std::char_traits<char>::length(suffix);
-    };
-    return validLeaf(PluginPrefix, ".wps") || validLeaf(ModulePrefix, ".wms");
-}
 
 std::string folded(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
@@ -625,15 +610,15 @@ std::string folded(std::string value) {
     return value;
 }
 
-bool parseManagedPaths(const std::string& value, std::vector<std::string>& paths) {
+bool parseManagedPaths(const std::string& value, std::vector<std::string>& paths, bool appBundle) {
     paths.clear();
     std::istringstream stream(value);
     std::string path;
     std::unordered_map<std::string, bool> seen;
     while (std::getline(stream, path, ',')) {
         path = trim(path);
-        if (!validPluginArchivePath(path) ||
-            !seen.emplace(folded(path), true).second || paths.size() >= 16)
+        if (!validWorkshopArchivePath(path, appBundle) ||
+            !seen.emplace(folded(path), true).second || paths.size() >= (appBundle ? 4096U : 16U))
             return false;
         paths.push_back(path);
     }
@@ -655,11 +640,12 @@ std::vector<WorkshopPlugin> parsePluginCatalog(const std::string& text,
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const auto fields = splitEscaped(line, '|');
         WorkshopPlugin plugin;
-        if (fields.size() != 8 || fields[0] != "PLUGIN" ||
+        plugin.appBundle = !fields.empty() && fields[0] == "APP";
+        if (fields.size() != 8 || (fields[0] != "PLUGIN" && fields[0] != "APP") ||
             !validId(fields[1]) || fields[2].empty() || fields[3].empty() ||
             fields[4].empty() || fields[5].rfind("https://", 0) != 0 ||
             fields[6].rfind("https://", 0) != 0 ||
-            !parseManagedPaths(fields[7], plugin.managedPaths) ||
+            !parseManagedPaths(fields[7], plugin.managedPaths, plugin.appBundle) ||
             !seenKeys.emplace(folded(fields[1]), true).second) {
             if (errors)
                 errors->push_back("Invalid workshop-plugins.txt line " +
@@ -723,10 +709,10 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
             std::uint64_t bytes = 0;
             const std::string key = fields.size() > 2 ? folded(fields[2]) : std::string{};
             if (fields.size() != 5 || fields[0] != "PLUGIN_FILE" ||
-                fields[1] != plugin.key || !validPluginArchivePath(fields[2]) ||
+                fields[1] != plugin.key || !validWorkshopArchivePath(fields[2], plugin.appBundle) ||
                 approved.find(key) == approved.end() || approved[key] != fields[2] ||
                 !validSha256(fields[3]) || !parsePositiveBytes(fields[4], bytes) ||
-                !seenFiles.emplace(key, true).second || release.files.size() >= 16) {
+                !seenFiles.emplace(key, true).second || release.files.size() >= workshopFileLimit(plugin)) {
                 if (errors)
                     errors->push_back("Invalid #PLUGIN_FILE directive on release-feed line " +
                                       std::to_string(lineNumber));
@@ -750,12 +736,12 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
         if (!fields.empty() && fields[0] == "FILE") {
             std::uint64_t bytes = 0;
             const std::string key = fields.size() > 1 ? folded(fields[1]) : std::string{};
-            if (fields.size() != 4 || !validPluginArchivePath(fields[1]) ||
+            if (fields.size() != 4 || !validWorkshopArchivePath(fields[1], plugin.appBundle) ||
                 approved.find(key) == approved.end() || approved[key] != fields[1] ||
                 !validSha256(fields[2]) ||
                 !parsePositiveBytes(fields[3], bytes) ||
                 !seenFiles.emplace(key, true).second ||
-                release.files.size() >= 16) {
+                release.files.size() >= workshopFileLimit(plugin)) {
                 if (errors)
                     errors->push_back("Invalid plugin FILE record on line " +
                                       std::to_string(lineNumber));
@@ -787,7 +773,7 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
         release.sha256 = folded(fields[4]);
         release.compressedBytes = bytes;
     }
-    if (!foundRelease || release.files.size() != approved.size() || !sawPlugin) {
+    if (!foundRelease || release.files.size() != approved.size() || (!sawPlugin && !plugin.appBundle)) {
         if (errors)
             errors->push_back(!foundRelease
                 ? "Plugin feed contains no release record"
