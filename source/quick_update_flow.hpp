@@ -114,6 +114,7 @@ InstallMenuResult runQuickUpdates(Ui& ui,GameInstall& install,GameInstall& autom
             downloadWasCancelled=false;
             const auto started=SDL_GetTicks();
             const bool previousInternetSource=useInternetPackageSource;useInternetPackageSource=false;
+            ContentPrefetchScope prefetch(ui,plan.core,plan.maps,useInternetPackageSource);
             bool ok=plan.core.empty()||installCorePlan(ui,install,plan.core,error,false,true);
             if(ok)ok=finishContentMigration(ui,install,error);
             if(ok)ok=installMapJobs(ui,install,plan.maps,error,true);

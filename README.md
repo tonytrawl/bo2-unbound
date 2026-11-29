@@ -37,6 +37,7 @@ HQ finds your supported game and official update, detects its region, language, 
 - Switch between **Black Ops II and Ghosts**, with separate game settings and content folders.
 - Detect supported regional titles, language folders, and updates on USB or internal NAND.
 - Update HQ, install Core and optional map packs, and launch a supported installed or disc copy of the selected game.
+- Download the next queued package while the current Core or map pack installs, when SD space allows.
 - Show available **Core and installed map-pack updates in one Update all prompt**, with sizes and estimated download/install times. The initial install picker stays available for setting things up.
 - Install and manage **Apps/Plugins, Custom Maps, Mods and Custom Packages** from Workshop.
 - Offer the optional **Supply Run** minigame during downloads and installs, including SD installs. Turn it off for a centered progress bar and extra details.

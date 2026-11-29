@@ -23,6 +23,7 @@
 #include "custom_maps.hpp"
 #include "local_package_state.hpp"
 #include "update_estimates.hpp"
+#include "package_prefetch.hpp"
 
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
@@ -164,7 +165,9 @@ void downloadScreen(Ui& ui,DownloadControl& control,const std::string& title,
 
 void waitFrame(Ui& ui){ui.pump();OSSleepTicks(OSMillisecondsToTicks(16));}
 void finishFrame(Ui& ui,std::uint32_t started){ui.pump();const std::uint32_t elapsed=SDL_GetTicks()-started;if(elapsed<16)OSSleepTicks(OSMillisecondsToTicks(16-elapsed));}
+void stopContentPrefetch();
 void waitModal(Ui& ui,const std::string& title,const std::string& body,bool error=false){
+    stopContentPrefetch();
     TouchBoundary boundary(ui);
     if(error)lastSessionError=title+": "+body;
     int scroll=0;int maximum=ui.modal(title,body,error,"CONTINUE",scroll);
@@ -527,7 +530,94 @@ bool downloadAndInstallPlugin(Ui& ui,PluginRuntime& runtime,bool replaceUnmanage
     if(!inspectWarning.empty())error+="\n"+inspectWarning;
     return false;
 }
+// A scope owns at most one future ZIP; only the calling thread touches UI.
+const char* selectedSdPackageRoot();
+class ContentPrefetchScope;
+ContentPrefetchScope* contentPrefetch=nullptr;
+class ContentPrefetchScope {
+public:
+    ContentPrefetchScope(Ui& ui,const std::vector<const Release*>& core,
+                         const std::vector<QuickMapUpdate>& maps,bool internetOnly):ui_(ui){
+        if(contentPrefetch)return;
+        for(const auto* release:core)items_.push_back({*release,"Core "+release->version,coreRecoveryArchivePath(*release),!internetOnly});
+        for(const auto& map:maps)items_.push_back({map.release,map.name,coreRecoveryArchivePath(map.release)});
+        localRoot_=selectedSdPackageRoot();owner_=true;contentPrefetch=this;
+    }
+    ~ContentPrefetchScope(){if(owner_){stop();contentPrefetch=nullptr;}}
+    void beforeInstall(const Release& current,const std::string& archive){
+        // A local SD source may have appeared while this package was prefetched.
+        if(worker_.matches(current.sha256))stop();
+        const auto* next=followingPackage(items_,current);
+        if(!next||worker_.active())return;
+        struct stat info{};
+        // Never prefetch over a saved ZIP or a user's possible SD source.
+        if(lstat(next->path.c_str(),&info)==0)return;
+        if(next->checkLocal)for(const auto& path:sdPackageCandidates(next->release.downloadUrl,localRoot_.c_str()))
+            if(lstat(path.c_str(),&info)==0&&S_ISREG(info.st_mode))return;
+        if(!canPrefetchPackage(archive,next->release.compressedBytes))return;
+        worker_.start(*next,[](const PrefetchItem& item,DownloadControl& control,
+                              const PackagePrefetch::Progress& progress,std::string& error){
+            return downloadFile(item.release.downloadUrl,item.path,error,progress,config::MaxArchiveBytes,
+                                &item.release.sha256,&control,item.release.compressedBytes);
+        });
+    }
+    std::string status()const{
+        const auto state=worker_.snapshot();
+        if(state.result==PrefetchResult::Idle)return {};
+        if(state.result==PrefetchResult::Ready)return "Next package ready: "+state.label;
+        if(state.result==PrefetchResult::Failed||state.result==PrefetchResult::Cancelled)
+            return "Next download paused. HQ will retry after this installation.";
+        return "Downloading next: "+state.label+(state.percent>=0?"  |  "+std::to_string(state.percent)+"%":"");
+    }
+    bool await(const std::string& hash,std::string& error){
+        if(!worker_.active())return true;
+        if(!worker_.matches(hash)){stop();return true;}
+        ui_.setBackgroundDownload("");
+        while(worker_.running()){
+            const auto state=worker_.snapshot();
+            const bool stopping=cancelRequested_;
+            ui_.downloadLoading(stopping?"Stopping download safely":"Downloading "+state.label,
+                stopping?"Closing the transfer. The saved prefix will be kept for retry.":state.detail,
+                state.percent,!stopping);
+            const auto input=readUiInput(ui_);
+            if((input.buttons&(button::B|button::Plus))||!WHBProcIsRunning()){cancelRequested_=true;worker_.cancel();}
+            SDL_Delay(25);
+        }
+        const auto result=worker_.finish();
+        if(cancelRequested_||result==PrefetchResult::Cancelled){
+            cancelRequested_=false;downloadWasCancelled=true;
+            error="Download stopped safely. Completed installations and valid saved download data are kept.";return false;
+        }
+        // A failed lookahead is retried through the existing verified/resumable path.
+        return true;
+    }
+    void stop(){
+        if(worker_.active()){
+            worker_.cancel();
+            while(worker_.running()){
+                ui_.loading("Stopping background download","Closing the next package safely. Completed installs and saved download data are kept.",-1);
+                SDL_Delay(25);
+            }
+            worker_.finish();
+        }
+        ui_.setBackgroundDownload("");cancelRequested_=false;
+    }
+private:
+    Ui& ui_;std::vector<PrefetchItem> items_;std::string localRoot_;
+    PackagePrefetch worker_;bool owner_=false,cancelRequested_=false;
+};
+void stopContentPrefetch(){if(contentPrefetch)contentPrefetch->stop();}
+struct StopPrefetchOnFailure {
+    bool succeeded=false;
+    ~StopPrefetchOnFailure(){if(!succeeded&&contentPrefetch)contentPrefetch->stop();}
+};
+void overlappingInstallProgress(Ui& ui,const std::string& title,const std::string& detail,int percent){
+    ui.setBackgroundDownload(contentPrefetch?contentPrefetch->status():std::string{});
+    ui.installLoading(title,detail,percent);
+}
+
 bool getPackage(Ui& ui,const std::string& label,const std::string& url,const std::string& hash,const std::string& path,std::string& error,unsigned long long expectedBytes=0){
+    if(contentPrefetch&&!contentPrefetch->await(hash,error))return false;
     downloadWasCancelled=false;
     if(url.find("example.invalid")!=std::string::npos){error="This is a demonstration listing. Add a real package URL and SHA-256 to the server manifest before downloading.";return false;}
     if(hash.size()!=64){error="Manifest is missing a valid SHA-256";return false;}
@@ -849,8 +939,9 @@ bool installCoreStep(Ui& ui,GameInstall& install,const Release& release,std::siz
         }
         recoveryRecord=std::move(writing);armed=true;return true;
     };
+    if(contentPrefetch)contentPrefetch->beforeInstall(release,archive);
     ui.loading("Checking "+label,"Opening the package and checking its destination before unpacking. Keep the console on.",-1);
-    ProgressCallback progress=[&ui,&label](const std::string& stage,const std::string& detail,int percent){ui.installLoading(stage+": "+label,detail,percent);};
+    ProgressCallback progress=[&ui,&label](const std::string& stage,const std::string& detail,int percent){overlappingInstallProgress(ui,stage+": "+label,detail,percent);};
     if(!installCoreArchive(archive,install,release.version,error,progress,beforeMutation)){
         if(!armed&&!coreRecoveryNeedsRepair(recoveryRecord))
             error+="\n\nInstallation has not started. Your saved download was kept; correct the issue and retry. The installed version was not changed.";
@@ -868,6 +959,8 @@ bool installCoreStep(Ui& ui,GameInstall& install,const Release& release,std::siz
     return true;
 }
 bool installCorePlan(Ui& ui,GameInstall& install,const std::vector<const Release*>& plan,std::string& error,bool replayFull=false,bool automaticLocalSource=false){
+    ContentPrefetchScope ownPrefetch(ui,plan,{},useInternetPackageSource);
+    StopPrefetchOnFailure failure;
     downloadWasCancelled=false;
     refreshRecovery(true);
     if(recoveryStatus==CoreRecoveryLoadStatus::Invalid){error=recoveryWarning;return false;}
@@ -898,6 +991,7 @@ bool installCorePlan(Ui& ui,GameInstall& install,const std::vector<const Release
         error="All game files are installed, but the repair reminder could not be cleared. Retry Install / Update to finish without redownloading.\n\n"+error;return false;
     }
     refreshRecovery();
+    failure.succeeded=true;
     return true;
 }
 
@@ -1216,6 +1310,7 @@ InstallMenuResult runInstallMenu(Ui& ui,GameInstall& install,GameInstall& automa
                 std::string installError;
                 replayCompleted=false;
                 const auto operationStarted=SDL_GetTicks();
+                ContentPrefetchScope prefetch(ui,plan,mapJobs,useInternetPackageSource);
                 if((plan.empty()&&!resuming)||installCorePlan(ui,install,plan,installError,fullReplay)){
                     if(saved.languageInstallPending){
                         InstallPreferences completed=saved;completed.languageInstallPending=false;

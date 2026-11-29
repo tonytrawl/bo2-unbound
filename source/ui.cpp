@@ -921,9 +921,11 @@ void Ui::drawLoading(const std::string& rawTitle,const std::string& rawDetail,in
     const std::string percent=progress<0?(hidden>.5f?"Please wait...":"—"):std::to_string(shown)+"%";
     const int percentWidth=measure(bold28_,percent).first;
     text(bold28_,percent,move(1140,(W-percentWidth)/2),move(168,385),White,move(88,1008));
-    const SDL_Rect detailBox{move(64,256),move(211,443),move(1152,768),move(48,182)};
+    const SDL_Rect detailBox{move(64,256),move(211,443),move(1152,768),move(48,backgroundDownload_.empty()?182:154)};
     wrapped(regular18_,hidden>.5f?friendly.message:detailMessage,detailBox,LightText);
-    if(!waitNotice.empty()&&gameAmount>.5f)text(regular18_,waitNotice,64,260,Muted,1152);
+    if(!backgroundDownload_.empty())
+        text(regular18_,backgroundDownload_,move(64,256),move(261,614),Muted,move(1152,768));
+    else if(!waitNotice.empty()&&gameAmount>.5f)text(regular18_,waitNotice,64,260,Muted,1152);
 
     if(supplyRunDisplay_.enabled()&&playable){
         if(gameAmount>.95f)touchTarget({64,336,1152,280},TouchActionKind::Button,int(button::A));

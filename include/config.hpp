@@ -19,7 +19,7 @@ inline constexpr const char* AppVersion = "1.5";
 #endif
 // Monotonic integer used only by the HQ self-updater. Increment it for every
 // published WUHB, even when the display version is a beta or hotfix label.
-inline constexpr unsigned long long AppReleaseRevision = 67;
+inline constexpr unsigned long long AppReleaseRevision = 68;
 
 inline constexpr const char* ReleasesUrl =
     "https://downloads.unc-bo2.fun/release-manifest.txt";

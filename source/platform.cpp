@@ -1,5 +1,6 @@
 #include "map_packs.hpp"
 #include "workshop_bundle.hpp"
+#include "package_prefetch.hpp"
 #include "platform.hpp"
 #include "config.hpp"
 #include "io_buffer.hpp"
@@ -3265,6 +3266,23 @@ bool downloadText(const std::string& url, std::string& output, std::string& erro
     bool ok = curlResult(curl, result, curlError, error);
     curl_easy_cleanup(curl);
     return ok;
+}
+
+bool canPrefetchPackage(const std::string& archive,std::uint64_t nextBytes) {
+    unsigned long long available=0;
+    if(!freeSpaceForPath("fs:/vol/external01",available))return false;
+    int error=0;zip_t* zip=zip_open(archive.c_str(),ZIP_RDONLY,&error);
+    if(!zip)return false;
+    const auto count=zip_get_num_entries(zip,0);std::uint64_t expanded=0;
+    bool valid=count>0&&std::uint64_t(count)<=config::MaxArchiveFiles+64;
+    for(zip_int64_t i=0;valid&&i<count;++i){
+        zip_stat_t entry{};
+        valid=zip_stat_index(zip,i,0,&entry)==0&&(entry.valid&ZIP_STAT_SIZE)&&
+            entry.size<=config::MaxArchiveExpandedBytes-expanded;
+        if(valid)expanded+=entry.size;
+    }
+    if(zip_close(zip)!=0)return false;
+    return valid&&prefetchSpaceAvailable(available,expanded,nextBytes);
 }
 
 bool downloadFile(const std::string& url, const std::string& destination, std::string& error,

@@ -42,6 +42,8 @@ bool readTextFile(const std::string& path, std::string& output, std::size_t maxi
 bool writeTextFileAtomic(const std::string& path, const std::string& value, std::string& error);
 bool ensureDirectory(const std::string& path);
 bool downloadText(const std::string& url, std::string& output, std::string& error);
+// Conservatively reserve the current ZIP's full expanded size before lookahead.
+bool canPrefetchPackage(const std::string& installingArchive, std::uint64_t nextBytes);
 // A nonzero release-record size skips HEAD, requires an expected SHA-256 and
 // is checked exactly before commit. Zero keeps the unknown-size probe path.
 bool downloadFile(const std::string& url, const std::string& destination, std::string& error,

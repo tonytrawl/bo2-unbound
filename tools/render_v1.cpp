@@ -289,7 +289,7 @@ int main(int argc,char** argv){
  ui.loading("Checking saved package","Verifying the saved ZIP before use.",40,true,"Cancel verification");
  if(ui.waitingGameActive()||!tap(640,690,TouchActionKind::Button,int(button::B)))return 29;
  ui.setNavigation(4,false);
- ui.support("UNBOUND HQ SUPPORT\nHQ version: 1.5 / r67\nGame: Black Ops II\n\nSUPPORT EXPORT\nHQ reports and available Wii U crash logs are saved together.\nConsole log source: /storage_slc/sys/logs/\nZIP: sd:/wiiu/apps/Unbound-HQ/support-report.zip\nOriginal console logs are kept.\n",0,"");
+ ui.support("UNBOUND HQ SUPPORT\nHQ version: 1.5 / r68\nGame: Black Ops II\n\nSUPPORT EXPORT\nHQ reports and available Wii U crash logs are saved together.\nConsole log source: /storage_slc/sys/logs/\nZIP: sd:/wiiu/apps/Unbound-HQ/support-report.zip\nOriginal console logs are kept.\n",0,"");
  if(!capture("support-export-zip")||!tap(150,690,TouchActionKind::Button,int(button::A)))return 76;
  ui.modal("Install complete","Your update is ready. Restart your console to load the updated plugins.",false,"OK");
  if(ui.waitingGameActive()||!capture("dialog"))return 21;
@@ -312,6 +312,17 @@ int main(int argc,char** argv){
  config::activeGame=Game::Ghosts;
  ui.pluginCatalog(starApps,{{},{},{}},{true,true,true},0,0,"",{true,true,true});
  if(!capture("workshop-apps-plugins-starpad-ghosts"))return 84;
+ config::activeGame=Game::BlackOpsII;
+ ui.setBackgroundDownload("Downloading next: Unbound DLC 2: Uprising  |  43%");
+ ui.setSupplyRunEnabled(true);
+ ui.installLoading("Installing Unbound DLC 1: Revolution","Writing map files...\nAbout 1 min 20 sec remaining",64);
+ SDL_Delay(350);ui.animateDownloadWaiting();
+ if(!capture("overlap-install-and-download"))return 85;
+ ui.setSupplyRunEnabled(false);
+ ui.installLoading("Installing Unbound DLC 1: Revolution","Writing map files...\nAbout 1 min 20 sec remaining",64);
+ SDL_Delay(350);ui.animateDownloadWaiting();
+ if(!capture("overlap-game-hidden"))return 86;
+ ui.setBackgroundDownload("");
  ui.shutdown();
  std::cout<<"Actual UI screenshots and touch routes passed, including fullscreen installation isolation\n";
  return 0;

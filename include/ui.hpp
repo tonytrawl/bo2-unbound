@@ -60,6 +60,7 @@ public:
     void downloadLoading(const std::string& title, const std::string& detail, int progress = -1,
                          bool cancellable = true, const char* cancelLabel = "Cancel download");
     void installLoading(const std::string& title, const std::string& detail, int progress = -1);
+    void setBackgroundDownload(const std::string& status) { backgroundDownload_=status; }
     // Called by the main-thread download wait loop, independently of transfer
     // callbacks. Reuses a static screen texture and a small code-defined pixel atlas.
     void animateDownloadWaiting();
@@ -173,6 +174,7 @@ private:
     bool operationLayoutTransition_ = false;
     bool operationScreenActive_ = false;
     std::string operationTitle_, operationDetail_, operationCancelLabel_;
+    std::string backgroundDownload_;
     int operationProgress_ = -1;
     bool operationCancellable_ = false;
     std::uint32_t downloadAnimationLastDraw_ = 0;

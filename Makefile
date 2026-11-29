@@ -77,6 +77,9 @@ $(BUILD): runtime-content
 clean:
 	@rm -fr $(BUILD) $(TARGET).wuhb $(TARGET).rpx $(TARGET).elf
 test:
+	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Itests/fake_sdl -Iinclude -Isource tests/package_prefetch_tests.cpp -o package_prefetch_tests
+	@./package_prefetch_tests
+	@rm -f package_prefetch_tests
 	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/quick_update_tests.cpp source/model.cpp -o quick_update_tests
 	@./quick_update_tests
 	@rm -f quick_update_tests

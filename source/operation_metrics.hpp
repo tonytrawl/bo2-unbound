@@ -4,6 +4,7 @@
 
 #include <SDL2/SDL.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -41,6 +42,8 @@ inline void appendPerformanceLog(const char* operation, bool success,
     constexpr std::size_t MaximumLogBytes = 64 * 1024;
     constexpr std::size_t MaximumFieldsBytes = 1024;
     const int previousErrno = errno;
+    static std::atomic_flag lock=ATOMIC_FLAG_INIT;
+    while(lock.test_and_set(std::memory_order_acquire))SDL_Delay(1);
     const std::string path = std::string(config::SdRoot) + "/performance.log";
     const std::string line = std::string("r") + std::to_string(config::AppReleaseRevision) +
         "|" + operation + "|ok=" +
@@ -54,6 +57,7 @@ inline void appendPerformanceLog(const char* operation, bool success,
         (void)std::fclose(output);
     }
     // Diagnostics are best-effort and never change the operation's outcome.
+    lock.clear(std::memory_order_release);
     errno = previousErrno;
 }
 

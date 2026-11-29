@@ -157,6 +157,8 @@ bool confirmContentQueue(Ui& ui,const GameInstall& install,const std::vector<con
 
 bool installMapJobs(Ui& ui,const GameInstall& install,const std::vector<MapJob>& jobs,std::string& error,bool automaticLocalSource=false){
     if(jobs.empty())return true;
+    ContentPrefetchScope ownPrefetch(ui,{},jobs,false);
+    StopPrefetchOnFailure failure;
     if(!mapPackTargetReady(install)){error="Reconnect the selected game update storage and retry.";return false;}
     if(install.modVersion.empty()||install.modVersion=="Not installed"||
        (!sdCoreVersion.empty()&&compareVersions(install.modVersion,sdCoreVersion)<0)){
@@ -178,6 +180,7 @@ bool installMapJobs(Ui& ui,const GameInstall& install,const std::vector<MapJob>&
             error.clear();break;
         }
         if(archive==cached&&!getPackage(ui,job.name,r.downloadUrl,r.sha256,archive,error,r.compressedBytes))return false;
+        if(contentPrefetch)contentPrefetch->beforeInstall(r,archive);
         const auto journal=install.update.root+"|"+install.languageFolder+"|"+job.id+"|"+mapStorageTag(install.update.device)+"\n"+releaseRecord(r)+"\n";
         bool armed=false;
         const auto beforeMutation=[&](std::string& failure){
@@ -185,12 +188,13 @@ bool installMapJobs(Ui& ui,const GameInstall& install,const std::vector<MapJob>&
             if(!writeTextFileAtomic(mapPendingPath(),journal,failure))return false;
             mapRepairPending=true;armed=true;return true;
         };
-        const auto progress=[&](const std::string& stage,const std::string& detail,int percent){ui.installLoading(stage+": "+job.name,detail,percent);};
+        const auto progress=[&](const std::string& stage,const std::string& detail,int percent){overlappingInstallProgress(ui,stage+": "+job.name,detail,percent);};
         if(!installMapArchive(archive,install,job.id,r.version,error,progress,beforeMutation))return false;
         if(!writeTextFileAtomic(mapPendingPath(),"",error))return false;
         mapRepairPending=false;
         if(archive==cached)std::remove(archive.c_str());
     }
+    failure.succeeded=true;
     return true;
 }
 
