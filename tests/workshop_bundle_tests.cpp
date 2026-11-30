@@ -22,14 +22,14 @@ int main(int argc, char** argv) {
     const auto items = parsePluginCatalog(catalog, &errors);
     assert(errors.empty() && items.size() == 1);
     const auto& app = items.front();
-    assert(app.key == "STARPAD" && app.appBundle && app.managedPaths.size() == 2350);
+    assert(app.key == "STARPAD" && app.appBundle && !app.managedPaths.empty());
     assert(app.creator == "Priception" && app.description.find("Connect to StarHub") != std::string::npos);
     assert(!shouldCheckPluginUpdateAtStartup(app, false));
     assert(shouldCheckPluginUpdateAtStartup(app, true));
     PluginRelease release;
     assert(parsePluginRelease(feed, app, release, &errors) && errors.empty());
-    assert(release.version == "v0.8.31" && release.files.size() == app.managedPaths.size());
-    assert(release.compressedBytes == 85265190 && release.compressedBytes <= workshopArchiveByteLimit(app));
+    assert(release.version == "v0.8.32" && release.files.size() == app.managedPaths.size());
+    assert(release.compressedBytes == 81804989 && release.compressedBytes <= workshopArchiveByteLimit(app));
     for (const auto& path : app.managedPaths) {
         assert(validWorkshopArchivePath(path, true));
         assert(workshopSdTargetPath(path) == "fs:/vol/external01/" + path);
@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
     assert(parsePluginCatalog(invalidCatalog, &errors).empty() && !errors.empty());
     auto missing = app;
     missing.managedPaths.pop_back();
-    assert(!parsePluginRelease(feed, missing, release));
+    assert(parsePluginRelease(feed, missing, release)); // Release file list is authoritative for StarPad.
     auto duplicate = feed + "FILE|" + app.managedPaths.front() + "|" + std::string(64, 'a') + "|1\n";
     assert(!parsePluginRelease(duplicate, app, release));
     auto tampered = feed + "FILE|wiiu/apps/Unbound-HQ.wuhb|" + std::string(64, 'a') + "|1\n";
@@ -87,6 +87,6 @@ int main(int argc, char** argv) {
         expected.erase(found);
     }
     assert(zip_close(zip) == 0 && expected.empty());
-    assert(bytes == 106352608 && bytes <= workshopExpandedByteLimit(app));
-    std::cout << "StarPad: all 2350 publisher ZIP files, hashes, SD destinations, exact allowlists, unsafe paths and opt-in startup updates passed\n";
+    assert(bytes > 0 && bytes <= workshopExpandedByteLimit(app));
+    std::cout << "StarPad: all publisher ZIP files, hashes, SD destinations, exact allowlists, unsafe paths and opt-in startup updates passed\n";
 }

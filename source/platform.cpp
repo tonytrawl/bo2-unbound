@@ -2382,8 +2382,9 @@ bool cleanupPluginArtifacts(const WorkshopPlugin& plugin,const ProgressCallback&
     return ok;
 }
 
-bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error,
+bool recoverPluginTransaction(const WorkshopPlugin& requestedPlugin, std::string& error,
                               const ProgressCallback& progress={},bool checkUnowned=true) {
+    auto plugin = requestedPlugin;
     PluginWorkProgress view{progress,{}, {}};
     const std::string journal = pluginTransactionPath(plugin);
     const std::string preinstall = pluginPreinstallReceiptPath(plugin);
@@ -2418,6 +2419,21 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error,
     if (!readTextFile(journal, text, config::MaxManifestBytes)) {
         error = "Could not read the plugin transaction journal";
         return false;
+    }
+    // Recovery follows the paths saved by that transaction, even after the
+    // publisher has added or removed files in a newer release.
+    if (releaseManagedStarPad(plugin)) {
+        plugin.managedPaths.clear();std::istringstream rows(text);std::string row;
+        while (std::getline(rows,row)) {
+            const auto fields=splitEscaped(trim(row),'|');
+            if (!fields.empty() && fields[0]=="FILE") {
+                if (fields.size()!=3 || !validStarPadPath(fields[1]) || plugin.managedPaths.size()>=workshopFileLimit(plugin)) {
+                    error="StarPad recovery journal contains an unapproved path";return false;
+                }
+                plugin.managedPaths.push_back(fields[1]);
+            }
+        }
+        if (plugin.managedPaths.empty()) {error="StarPad recovery journal contains no files";return false;}
     }
     std::uint64_t revision = 0;
     std::unordered_map<std::string, bool> existedBefore;
@@ -2519,7 +2535,7 @@ bool validatePluginZip(const std::string& archive, const WorkshopPlugin& plugin,
                        const PluginRelease& release, unsigned long long& expandedBytes,
                        std::string& error,bool verifyPayload=true) {
     expandedBytes = 0;
-    if (release.pluginKey != plugin.key || release.files.size() != plugin.managedPaths.size() ||
+    if (release.pluginKey != plugin.key || (!releaseManagedStarPad(plugin) && release.files.size() != plugin.managedPaths.size()) ||
         release.files.empty() || release.files.size() > workshopFileLimit(plugin)) {
         error = "The plugin release does not match its curated catalog entry";
         return false;
@@ -4766,9 +4782,16 @@ static bool inspectPluginInstallImpl(const WorkshopPlugin& plugin, const PluginR
     return true;
 }
 
-static bool installPluginArchiveImpl(const std::string& archive, const WorkshopPlugin& plugin,
+static bool installPluginArchiveImpl(const std::string& archive, const WorkshopPlugin& requestedPlugin,
                           const PluginRelease& release, bool replaceUnmanaged,
                           std::string& error, const ProgressCallback& progress) {
+    const auto plugin=pluginForRelease(requestedPlugin,release);
+    if (releaseManagedStarPad(plugin)) {
+        PluginRelease checked;
+        if (!parsePluginRelease(serializePluginRelease(release),plugin,checked) || !samePluginRelease(checked,release)) {
+            error="StarPad release file metadata is invalid";return false;
+        }
+    }
     const auto installStarted=SDL_GetTicks();
     PluginWorkProgress view{progress,{}, {}};
     if(progress)progress("Preparing installation","Checking saved state and the verified archive...",0);

@@ -370,7 +370,7 @@ bool fetchTrustedPluginRelease(const WorkshopPlugin& plugin,PluginRelease& relea
     release=remoteRelease;bool changed=false;std::string cacheError;
     if(!cacheTextOnlyWhenChanged(cachePath,remoteText,config::MaxManifestBytes,changed,cacheError))
         status="Release ready, but it could not be cached: "+cacheError;
-    else status=bundledRelease?"Included release v0.8.31 is ready. Refresh to check for newer releases.":
+    else status=bundledRelease?"Included release metadata is ready. Refresh to check for newer releases.":
         changed?"Latest verified release metadata loaded.":"Release metadata is unchanged and ready.";
     return true;
 }

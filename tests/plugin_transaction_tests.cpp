@@ -126,9 +126,51 @@ void regressions(){
         std::remove(pluginTransactionPath(f.plugin).c_str());f.clean();}
     std::cout<<"Production plugin transaction: two-worker staging/readback, activation progress, hash failure, flush failure, receipt checkpoint, readonly failure inspection, fallback sync, power loss at every phase, legacy r68 journals and unrelated-user-file preservation passed\n";
 }
+void changingStarPadFiles(){
+    Fixture f;f.plugin.releaseFeedUrl="https://raw.githubusercontent.com/tonytrawl/bo2-unbound/main/workshop-starpad-release.txt";
+    const auto oldPaths=f.plugin.managedPaths;
+    // The bundled catalog can be older than both installed and incoming files.
+    f.plugin.managedPaths.resize(2);
+    const auto update=[&](const std::vector<std::string>& paths,std::uint64_t revision){
+        int code=0;auto* archive=zip_open("dynamic.zip",ZIP_CREATE|ZIP_TRUNCATE,&code);assert(archive);
+        PluginRelease release=f.latest;release.revision=revision;release.files.clear();
+        const std::string payload="release "+std::to_string(revision);
+        for(const auto& path:paths){
+            auto* input=zip_source_buffer(archive,payload.data(),payload.size(),0);assert(input);
+            assert(zip_file_add(archive,path.c_str(),input,0)>=0);
+            Sha256 hash;hash.update(payload.data(),payload.size());release.files.push_back({path,hash.finish(),payload.size()});
+        }
+        assert(zip_close(archive)==0);release.compressedBytes=fs::file_size("dynamic.zip");assert(sha256File("dynamic.zip",release.sha256));
+        std::sort(release.files.begin(),release.files.end(),[](const auto& a,const auto& b){return a.archivePath<b.archivePath;});
+        std::string error;assert(installPluginArchiveImpl("dynamic.zip",f.plugin,release,false,error,{}));
+        PluginInstallStatus status;std::string warning;assert(inspectPluginInstallImpl(f.plugin,&release,status,warning,true,{}));
+        assert(status.presence==PluginPresence::Managed&&status.installedRevision==revision);
+        for(const auto& file:release.files)assert(read(pluginTargetPath(file.archivePath))==payload);
+        assert(read("fs:/vol/external01/wiiu/achievements/user-progress.txt")=="DO NOT TOUCH");
+    };
+    auto paths=f.plugin.managedPaths;paths.push_back("wiiu/achievements/lists/achievements.json");
+    paths.push_back("wiiu/achievements/popup/icons/game.pak");update(paths,8);
+    paths.push_back("wiiu/achievements/popup/extra.tex");update(paths,9);
+    paths.resize(3);update(paths,10);
+    for(const auto& path:oldPaths)if(std::find(paths.begin(),paths.end(),path)==paths.end())assert(read(pluginTargetPath(path))=="old");
+    assert(!exists(pluginTransactionPath(f.plugin)));f.clean();
+    std::cout<<"StarPad release-driven grow/shrink/file-format upgrades preserve old assets and user progress\n";
+}
+void changingStarPadRecovery(){
+    Fixture f;f.plugin.releaseFeedUrl="https://raw.githubusercontent.com/tonytrawl/bo2-unbound/main/workshop-starpad-release.txt";
+    std::string error;
+    assert(writeTextFileAtomic(pluginPreinstallReceiptPath(f.plugin),serializePluginRelease(f.old),error));
+    std::string journal="# UNBOUND_PLUGIN_TRANSACTION_V2\nREVISION|8\nPHASE|STAGING\n";
+    for(const auto& path:f.plugin.managedPaths){journal+="FILE|"+path+"|1\n";std::ofstream(pluginTargetPath(path)+".unbound-new")<<"partial";}
+    assert(writeTextFileAtomic(pluginTransactionPath(f.plugin),journal,error));
+    f.plugin.managedPaths.resize(2);assert(recoverPluginTransaction(f.plugin,error));
+    for(const auto& file:f.old.files){assert(read(pluginTargetPath(file.archivePath))=="old");assert(!exists(pluginTargetPath(file.archivePath)+".unbound-new"));}
+    assert(!exists(pluginTransactionPath(f.plugin)));f.clean();
+    std::cout<<"StarPad recovery follows saved journal paths after catalog counts change\n";
+}
 int main(int argc,char** argv){
     assert(argc==1||argc==2);
-    if(argc==1){regressions();return 0;}
+    if(argc==1){regressions();changingStarPadFiles();changingStarPadRecovery();return 0;}
     const auto archive=fs::absolute(argv[1]);const auto catalog=read("content/catalogs/starpad-catalog.txt"),feed=read("content/catalogs/starpad-release.txt");
     auto plugins=parsePluginCatalog(catalog);assert(plugins.size()==1);PluginRelease release;assert(parsePluginRelease(feed,plugins[0],release));
     char name[]="/tmp/hq-starpad-real-XXXXXX";auto* temp=mkdtemp(name);assert(temp);const auto original=fs::current_path();
@@ -141,7 +183,7 @@ int main(int argc,char** argv){
     fs::current_path(temp);
     const auto start=SDL_GetTicks64();std::string error;
     assert(installPluginArchiveImpl(archive.string(),plugins[0],release,false,error,{}));
-    PluginInstallStatus status;std::string warning;assert(inspectPluginInstallImpl(plugins[0],&release,status,warning,true,{}));assert(status.presence==PluginPresence::Managed&&status.installedRevision==831);
+    PluginInstallStatus status;std::string warning;assert(inspectPluginInstallImpl(plugins[0],&release,status,warning,true,{}));assert(status.presence==PluginPresence::Managed&&status.installedRevision==release.revision);
     std::cout<<"Real StarPad ZIP: all "<<release.files.size()<<" files installed and readback-verified by production transaction in "<<(SDL_GetTicks64()-start)<<" ms on the native test host; unrelated game paths were not used\n";
     fs::current_path(original);fs::remove_all(temp);if(!backing.empty())fs::remove_all(backing);assert(clients==0&&fake_sdl::noHandles());
 }

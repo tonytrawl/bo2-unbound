@@ -671,6 +671,11 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
     for (const auto& path : plugin.managedPaths) approved.emplace(folded(path), path);
     std::unordered_map<std::string, bool> seenFiles;
     bool sawPlugin = false;
+    const bool publisherFiles = releaseManagedStarPad(plugin);
+    const auto approvedPath = [&](const std::string& path) {
+        const auto found = approved.find(folded(path));
+        return publisherFiles ? validStarPadPath(path) : found != approved.end() && found->second == path;
+    };
     std::istringstream stream(text);
     std::string line;
     unsigned lineNumber = 0;
@@ -710,7 +715,7 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
             const std::string key = fields.size() > 2 ? folded(fields[2]) : std::string{};
             if (fields.size() != 5 || fields[0] != "PLUGIN_FILE" ||
                 fields[1] != plugin.key || !validWorkshopArchivePath(fields[2], plugin.appBundle) ||
-                approved.find(key) == approved.end() || approved[key] != fields[2] ||
+                !approvedPath(fields[2]) ||
                 !validSha256(fields[3]) || !parsePositiveBytes(fields[4], bytes) ||
                 !seenFiles.emplace(key, true).second || release.files.size() >= workshopFileLimit(plugin)) {
                 if (errors)
@@ -737,7 +742,7 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
             std::uint64_t bytes = 0;
             const std::string key = fields.size() > 1 ? folded(fields[1]) : std::string{};
             if (fields.size() != 4 || !validWorkshopArchivePath(fields[1], plugin.appBundle) ||
-                approved.find(key) == approved.end() || approved[key] != fields[1] ||
+                !approvedPath(fields[1]) ||
                 !validSha256(fields[2]) ||
                 !parsePositiveBytes(fields[3], bytes) ||
                 !seenFiles.emplace(key, true).second ||
@@ -773,7 +778,10 @@ bool parsePluginRelease(const std::string& text, const WorkshopPlugin& plugin,
         release.sha256 = folded(fields[4]);
         release.compressedBytes = bytes;
     }
-    if (!foundRelease || release.files.size() != approved.size() || (!sawPlugin && !plugin.appBundle)) {
+    const bool requiredStarPad = !publisherFiles || (seenFiles.count("wiiu/apps/achievementcentregx2.wuhb") &&
+        seenFiles.count("wiiu/environments/aroma/plugins/achievementplugin.wps"));
+    if (!foundRelease || release.files.empty() || (!publisherFiles && release.files.size() != approved.size()) ||
+        !requiredStarPad || (!sawPlugin && !plugin.appBundle)) {
         if (errors)
             errors->push_back(!foundRelease
                 ? "Plugin feed contains no release record"

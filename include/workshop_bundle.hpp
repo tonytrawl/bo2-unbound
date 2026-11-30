@@ -44,7 +44,32 @@ inline bool validWorkshopArchivePath(const std::string& path, bool appBundle) {
            leafWithSuffix("wiiu/achievements/popup/", ".fnt") ||
            leafWithSuffix("wiiu/achievements/popup/icons/", ".tex") ||
            leafWithSuffix("wiiu/achievements/popup/sounds/", ".pcm") ||
+           path == "wiiu/achievements/lists/achievements.json" ||
+           leafWithSuffix("wiiu/achievements/popup/icons/", ".pak") ||
            path == "wiiu/achievements/sync/origin.txt";
+}
+
+// The publisher feed supplies the exact paths and hashes for each StarPad release.
+// Restrict this exception to the curated publisher and its static app assets.
+inline bool releaseManagedStarPad(const WorkshopPlugin& plugin) {
+    return plugin.appBundle && plugin.key == "STARPAD" &&
+        plugin.releaseFeedUrl == "https://raw.githubusercontent.com/tonytrawl/bo2-unbound/main/workshop-starpad-release.txt";
+}
+inline bool validStarPadPath(const std::string& path) {
+    if (!validWorkshopArchivePath(path, true)) return false;
+    return path == "wiiu/apps/AchievementCentreGX2.wuhb" ||
+        path == "wiiu/environments/aroma/plugins/AchievementPlugin.wps" ||
+        path.rfind("wiiu/achievements/lists/", 0) == 0 ||
+        path.rfind("wiiu/achievements/popup/", 0) == 0 ||
+        path == "wiiu/achievements/sync/origin.txt";
+}
+inline WorkshopPlugin pluginForRelease(const WorkshopPlugin& original, const PluginRelease& release) {
+    auto plugin = original;
+    if (releaseManagedStarPad(plugin)) {
+        plugin.managedPaths.clear();
+        for (const auto& file : release.files) plugin.managedPaths.push_back(file.archivePath);
+    }
+    return plugin;
 }
 
 inline std::string workshopSdTargetPath(const std::string& path) {
