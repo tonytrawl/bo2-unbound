@@ -161,7 +161,7 @@ bool savePluginAutoUpdateSetting(const std::string& pluginKey, bool enabled,
                                  std::string& error);
 bool inspectPluginInstall(const WorkshopPlugin& plugin, const PluginRelease* latest,
                           PluginInstallStatus& status, std::string& warning,
-                          bool allowRecoveryWrites = true);
+                          bool allowRecoveryWrites = true, const ProgressCallback& progress = {});
 bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plugin,
                           const PluginRelease& release, bool replaceUnmanaged,
                           std::string& error, const ProgressCallback& progress = {});

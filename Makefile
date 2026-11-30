@@ -77,6 +77,9 @@ $(BUILD): runtime-content
 clean:
 	@rm -fr $(BUILD) $(TARGET).wuhb $(TARGET).rpx $(TARGET).elf
 test:
+	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Itests/fake_sdl -Iinclude -Isource tests/bounded_file_work_tests.cpp -o bounded_file_work_tests
+	@./bounded_file_work_tests
+	@rm -f bounded_file_work_tests
 	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Itests/fake_sdl -Iinclude -Isource tests/package_prefetch_tests.cpp -o package_prefetch_tests
 	@./package_prefetch_tests
 	@rm -f package_prefetch_tests
@@ -224,6 +227,7 @@ test:
 	@./install_discovery_tests
 	@rm -f install_discovery_tests
 test-zip:
+	@python3 tests/plugin_transaction_tests.py
 	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/workshop_bundle_tests.cpp source/model.cpp source/sha256.cpp -lzip -o workshop_bundle_tests
 	@./workshop_bundle_tests
 	@rm -f workshop_bundle_tests

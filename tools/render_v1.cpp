@@ -289,7 +289,7 @@ int main(int argc,char** argv){
  ui.loading("Checking saved package","Verifying the saved ZIP before use.",40,true,"Cancel verification");
  if(ui.waitingGameActive()||!tap(640,690,TouchActionKind::Button,int(button::B)))return 29;
  ui.setNavigation(4,false);
- ui.support("UNBOUND HQ SUPPORT\nHQ version: 1.5 / r68\nGame: Black Ops II\n\nSUPPORT EXPORT\nHQ reports and available Wii U crash logs are saved together.\nConsole log source: /storage_slc/sys/logs/\nZIP: sd:/wiiu/apps/Unbound-HQ/support-report.zip\nOriginal console logs are kept.\n",0,"");
+ ui.support("UNBOUND HQ SUPPORT\nHQ version: 1.5 / r69\nGame: Black Ops II\n\nSUPPORT EXPORT\nHQ reports and available Wii U crash logs are saved together.\nConsole log source: /storage_slc/sys/logs/\nZIP: sd:/wiiu/apps/Unbound-HQ/support-report.zip\nOriginal console logs are kept.\n",0,"");
  if(!capture("support-export-zip")||!tap(150,690,TouchActionKind::Button,int(button::A)))return 76;
  ui.modal("Install complete","Your update is ready. Restart your console to load the updated plugins.",false,"OK");
  if(ui.waitingGameActive()||!capture("dialog"))return 21;
@@ -323,6 +323,16 @@ int main(int argc,char** argv){
  SDL_Delay(350);ui.animateDownloadWaiting();
  if(!capture("overlap-game-hidden"))return 86;
  ui.setBackgroundDownload("");
+ ui.setSupplyRunEnabled(true);
+ ui.installLoading("Unpacking files (up to 2 workers): StarPad","1860 of 2350 files\nAbout 1 min remaining",56);
+ SDL_Delay(350);ui.animateDownloadWaiting();
+ if(!capture("starpad-parallel-unpacking"))return 87;
+ ui.installLoading("Activating verified files: StarPad","1200 of 2350 files\nAbout 20 sec remaining",80);
+ if(!capture("starpad-activation-progress"))return 88;
+ ui.setSupplyRunEnabled(false);
+ ui.installLoading("Verifying installed files: StarPad","2210 of 2350 files\nAbout 5 sec remaining",94);
+ SDL_Delay(350);ui.animateDownloadWaiting();
+ if(!capture("starpad-final-verification"))return 89;
  ui.shutdown();
  std::cout<<"Actual UI screenshots and touch routes passed, including fullscreen installation isolation\n";
  return 0;

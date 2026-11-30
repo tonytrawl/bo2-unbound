@@ -461,7 +461,8 @@ void refreshPluginRuntime(Ui& ui,PluginRuntime& runtime,int progressPercent,
                                                    prefetchedReleaseText);
     std::string inspectWarning;
     inspectPluginInstall(runtime.plugin,runtime.releaseReady?&runtime.release:nullptr,
-                         runtime.status,inspectWarning,allowRecoveryWrites);
+                         runtime.status,inspectWarning,allowRecoveryWrites,
+                         [&ui,&runtime](const std::string& stage,const std::string& detail,int percent){ui.loading(stage+": "+runtime.plugin.name,detail,percent);});
     runtime.checked=true;
     if(!settingWarning.empty())runtime.feedStatus+=(runtime.feedStatus.empty()?"":"\n")+settingWarning;
     if(!inspectWarning.empty())runtime.feedStatus+=(runtime.feedStatus.empty()?"":"\n")+inspectWarning;
@@ -486,14 +487,24 @@ bool downloadAndInstallPlugin(Ui& ui,PluginRuntime& runtime,bool replaceUnmanage
     if(!runtime.releaseReady){error="No verified release is available for this plugin";return false;}
     const std::string archive=std::string(config::PluginCacheRoot)+"/"+
         lowerKey(runtime.plugin.key)+"-r"+std::to_string(runtime.release.revision)+".zip";
-    ui.downloadLoading("Downloading "+runtime.plugin.name,"Starting the verified plugin download...",0,true);
     DownloadControl control;
     DownloadInputContext inputContext{ui,control};
     control.setInputPoll(pollDownloadInput,&inputContext);
     ProgressCallback transfer=[&ui,&runtime,&control](const std::string&,const std::string& detail,int percent){
         downloadScreen(ui,control,"Downloading "+runtime.plugin.name,detail,percent);
     };
-    if(!downloadFile(runtime.release.downloadUrl,archive,error,transfer,
+    bool cachedReady=false;
+    struct stat cached{};
+    if(lstat(archive.c_str(),&cached)==0){
+        if(!S_ISREG(cached.st_mode)){error="The saved app/plugin ZIP is not a regular file";return false;}
+        const auto checked=checkDownloadedPackage(archive,runtime.release.sha256,runtime.release.compressedBytes,error,
+            [&ui](const std::string&,const std::string& detail,int percent){ui.loading("Checking saved app/plugin ZIP",detail,percent,true);},&control);
+        if(checked==PackageVerificationStatus::Cancelled){downloadWasCancelled=true;return false;}
+        if(checked==PackageVerificationStatus::ReadFailure||checked==PackageVerificationStatus::MetadataMismatch)return false;
+        cachedReady=checked==PackageVerificationStatus::Valid;error.clear();
+    }else if(errno!=ENOENT){error="Could not inspect the saved app/plugin ZIP";return false;}
+    if(!cachedReady)ui.downloadLoading("Downloading "+runtime.plugin.name,"Starting the verified app/plugin download...",0,true);
+    if(!cachedReady&&!downloadFile(runtime.release.downloadUrl,archive,error,transfer,
                      runtime.release.compressedBytes,&runtime.release.sha256,&control,
                      runtime.release.compressedBytes)){
         downloadWasCancelled=control.cancelled();return false;
@@ -504,15 +515,20 @@ bool downloadAndInstallPlugin(Ui& ui,PluginRuntime& runtime,bool replaceUnmanage
         std::remove(archive.c_str());error="The verified plugin download did not match its declared size";return false;
     }
     ui.installLoading("Installing "+runtime.plugin.name,runtime.plugin.appBundle?"Preparing the verified app and plugin bundle...":"Preparing a verified Aroma install...",0);
-    ProgressCallback installProgress=[&ui,&runtime](const std::string&,const std::string& detail,int percent){
-        ui.installLoading("Installing "+runtime.plugin.name,detail,percent);
+    ProgressCallback installProgress=[&ui,&runtime](const std::string& stage,const std::string& detail,int percent){
+        ui.installLoading(stage+": "+runtime.plugin.name,detail,percent);
     };
     const bool installerReportedSuccess=installPluginArchive(
         archive,runtime.plugin,runtime.release,replaceUnmanaged,error,installProgress);
-    if(installerReportedSuccess)pluginRestartRequired=true;
+    if(installerReportedSuccess){
+        pluginRestartRequired=true;runtime.status.presence=PluginPresence::Managed;
+        runtime.status.installedRevision=runtime.release.revision;runtime.status.installedVersion=runtime.release.version;
+        runtime.status.updateAvailable=false;runtime.status.repairable=false;
+        std::remove(archive.c_str());return true;
+    }
     std::string inspectWarning;
     const bool inspectionSucceeded=inspectPluginInstall(
-        runtime.plugin,&runtime.release,runtime.status,inspectWarning);
+        runtime.plugin,&runtime.release,runtime.status,inspectWarning,false,installProgress);
     if(!inspectWarning.empty())runtime.feedStatus+=(runtime.feedStatus.empty()?"":"\n")+inspectWarning;
     const bool committedCurrent=inspectionSucceeded&&
         runtime.status.presence==PluginPresence::Managed&&
@@ -1654,7 +1670,8 @@ int main(){
         std::string inspectWarning;
         inspectPluginInstall(startupPlugin.plugin,
             startupPlugin.releaseReady?&startupPlugin.release:nullptr,
-            startupPlugin.status,inspectWarning);
+            startupPlugin.status,inspectWarning,true,
+            [&ui,&plugin](const std::string& stage,const std::string& detail,int percent){ui.loading(stage+": "+plugin.name,detail,percent);});
         if(startupPlugin.status.presence!=PluginPresence::Damaged)
             addStartupNotice(plugin.name+" INSTALL STATE",inspectWarning);
         if(!startupPlugin.releaseReady){

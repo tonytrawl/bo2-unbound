@@ -83,7 +83,7 @@ Workshop now has four tabs:
 
 | Tab | What you can do |
 | --- | --- |
-| **Apps/Plugins** | Install, repair and manage Wii U apps, Aroma plugins and their update preferences. |
+| **Apps/Plugins** | Install, repair and manage Wii U apps, Aroma plugins and their update preferences. Large bundles use verified parallel unpacking with activation and verification progress. |
 | **Custom Maps** | Browse and install community maps for the selected game. |
 | **Mods** | Install, update or reinstall mods for the selected game. |
 | **Custom Packages** | Browse your SD folders and choose a ZIP to install yourself. |

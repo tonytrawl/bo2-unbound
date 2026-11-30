@@ -1,6 +1,8 @@
 #include "map_packs.hpp"
 #include "workshop_bundle.hpp"
 #include "package_prefetch.hpp"
+#include "plugin_staging.hpp"
+#include "plugin_recovery_phase.hpp"
 #include "platform.hpp"
 #include "config.hpp"
 #include "io_buffer.hpp"
@@ -2197,6 +2199,41 @@ std::string pluginTargetPath(const std::string& archivePath) {
     return std::string(config::AromaRoot) + "/" + archivePath.substr(Prefix.size());
 }
 
+struct PluginWorkProgress {
+    const ProgressCallback& callback;EtaState eta;std::string phase;
+    void files(const std::string& title,std::size_t done,std::size_t total,int base=0,int span=100){
+        const bool changed=phase!=title;
+        if(changed){phase=title;eta.reset();}
+        const auto now=SDL_GetTicks();eta.observe(done,now);
+        const int percent=base+(total?int(done*span/total):0);
+        if(callback&&(changed||done==total||eta.shouldRender(percent,now))){
+            const auto detail=std::to_string(done)+" of "+std::to_string(total)+" files\n"+eta.remaining(done,total,now);
+            callback(title,detail,percent);
+        }
+    }
+};
+struct PluginVolumeCheckpoint {
+    FSAClientHandle client=-1;bool batched=false;
+    explicit PluginVolumeCheckpoint(bool enable){
+        if(!enable||FSAInit()!=FS_ERROR_OK)return;
+        client=FSAAddClient(nullptr);
+        if(client<0)return;
+        (void)Mocha_UnlockFSClientEx(client);
+        batched=FSAFlushVolume(client,"/vol/external01")==FS_ERROR_OK;
+    }
+    ~PluginVolumeCheckpoint(){if(client>=0)FSADelClient(client);}
+    bool flush(std::string& error){
+        if(!batched)return true; // Compatibility staging fsyncs every file.
+        if(FSAFlushVolume(client,"/vol/external01")==FS_ERROR_OK)return true;
+        error="Could not flush the staged SD changes safely";return false;
+    }
+};
+std::vector<PluginStageFile> pluginStageFiles(const PluginRelease& release){
+    std::vector<PluginStageFile> files;files.reserve(release.files.size());
+    for(const auto& file:release.files)files.push_back({file.archivePath,pluginTargetPath(file.archivePath),file.sha256,file.bytes});
+    return files;
+}
+
 std::string serializePluginRelease(const PluginRelease& release,
                                    const char* heading = "UNBOUND_PLUGIN_RECEIPT_V1") {
     std::string output = std::string("# ") + heading + "\n";
@@ -2239,44 +2276,37 @@ bool loadPluginReceipt(const WorkshopPlugin& plugin, PluginRelease& receipt, boo
     return true;
 }
 
-bool pluginFilesMatch(const PluginRelease& release, std::string& error) {
-    for (const auto& file : release.files) {
-        const std::string target = pluginTargetPath(file.archivePath);
-        struct stat info{};
-        if (target.empty() || stat(target.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
-            static_cast<std::uint64_t>(info.st_size) != file.bytes) {
-            error = "Installed file is missing or has the wrong size: " + file.archivePath;
-            return false;
-        }
-        std::string actual;
-        if (!sha256File(target, actual) || lowerValue(actual) != lowerValue(file.sha256)) {
-            error = "Installed file failed its integrity check: " + file.archivePath;
-            return false;
-        }
+struct PluginParentCache {
+    std::unordered_map<std::string,bool> directories;
+    bool missing(const std::string& target){
+        const auto parent=parentPath(target);const auto found=directories.find(parent);
+        if(found!=directories.end())return found->second;
+        struct stat info{};const bool absent=stat(parent.c_str(),&info)!=0&&errno==ENOENT;
+        directories.emplace(parent,absent);return absent;
     }
-    return true;
+};
+
+bool pluginFilesMatch(const PluginRelease& release,std::string& error,const ProgressCallback& progress={}) {
+    PluginWorkProgress view{progress,{}, {}};
+    return verifyPluginFiles(pluginStageFiles(release),[&](std::size_t done,std::size_t total){
+        view.files("Checking installed files",done,total);
+    },error);
 }
 
-bool curatedTargetsPresent(const WorkshopPlugin& plugin, bool& any, bool& all,
-                           std::string& error) {
-    any = false;
-    all = true;
-    for (const auto& archivePath : plugin.managedPaths) {
-        const std::string target = pluginTargetPath(archivePath);
-        if (target.empty()) {
-            error = "The curated plugin path is invalid: " + archivePath;
-            return false;
-        }
+bool anyCuratedTargetPresent(const WorkshopPlugin& plugin,bool& any,std::string& error,
+                            const ProgressCallback& progress={}) {
+    any=false;PluginParentCache parents;PluginWorkProgress view{progress,{}, {}};std::size_t checked=0;
+    for(const auto& path:plugin.managedPaths){
+        view.files("Checking installed app files",checked++,plugin.managedPaths.size());
+        const auto target=pluginTargetPath(path);
+        if(target.empty()){error="Invalid curated path: "+path;return false;}
+        if(parents.missing(target))continue;
         struct stat info{};
-        if (stat(target.c_str(), &info) == 0) {
-            if (!S_ISREG(info.st_mode)) {
-                error = "A plugin destination is not a regular file: " + archivePath;
-                return false;
-            }
-            any = true;
-        } else {
-            all = false;
+        if(stat(target.c_str(),&info)==0){
+            if(!S_ISREG(info.st_mode)){error="An app/plugin destination is not a regular file: "+path;return false;}
+            any=true;return true;
         }
+        if(errno!=ENOENT){error="Could not inspect app/plugin destination: "+path;return false;}
     }
     return true;
 }
@@ -2284,9 +2314,11 @@ bool curatedTargetsPresent(const WorkshopPlugin& plugin, bool& any, bool& all,
 bool parsePluginJournal(const WorkshopPlugin& plugin, const std::string& text,
                         std::uint64_t& revision,
                         std::unordered_map<std::string, bool>& existed,
-                        std::string& error) {
+                        std::string& error,std::string* transactionPhase=nullptr) {
     revision = 0;
     existed.clear();
+    if(transactionPhase)transactionPhase->clear();
+    bool sawPhase=false;
     std::unordered_set<std::string> approved;
     for (const auto& path : plugin.managedPaths) approved.insert(lowerValue(path));
     std::istringstream stream(text);
@@ -2295,6 +2327,10 @@ bool parsePluginJournal(const WorkshopPlugin& plugin, const std::string& text,
         line = trim(line);
         if (line.empty() || line.front() == '#') continue;
         const auto fields = splitEscaped(line, '|');
+        if(fields.size()==2&&fields[0]=="PHASE"){
+            if(sawPhase||!validPluginPhase(fields[1])){error="Invalid plugin transaction phase";return false;}
+            sawPhase=true;if(transactionPhase)*transactionPhase=fields[1];continue;
+        }
         if (fields.size() == 2 && fields[0] == "REVISION") {
             if (revision || fields[1].empty() || !std::all_of(fields[1].begin(), fields[1].end(),
                 [](unsigned char value) { return std::isdigit(value); })) {
@@ -2319,28 +2355,36 @@ bool parsePluginJournal(const WorkshopPlugin& plugin, const std::string& text,
             return false;
         }
     }
-    if (!revision || existed.size() != approved.size()) {
+    const bool phaseRequired=trim(text.substr(0,text.find('\n')))=="# UNBOUND_PLUGIN_TRANSACTION_V2";
+    if (!revision || existed.size() != approved.size() || (phaseRequired&&!sawPhase)) {
         error = "The plugin recovery journal is incomplete";
         return false;
     }
     return true;
 }
 
-bool cleanupPluginArtifacts(const WorkshopPlugin& plugin) {
-    bool ok = true;
+bool cleanupPluginArtifacts(const WorkshopPlugin& plugin,const ProgressCallback& progress={},
+                            const std::unordered_map<std::string,bool>* activatedOriginals=nullptr) {
+    bool ok = true;PluginWorkProgress view{progress,{}, {}};std::size_t completed=0;
     for (const auto& path : plugin.managedPaths) {
         const std::string target = pluginTargetPath(path);
-        if (exists(target + ".unbound-new") && std::remove((target + ".unbound-new").c_str()) != 0)
-            ok = false;
-        if (exists(target + ".unbound-old") && std::remove((target + ".unbound-old").c_str()) != 0)
-            ok = false;
+        if(activatedOriginals){
+            const auto original=activatedOriginals->find(lowerValue(path));
+            if(original!=activatedOriginals->end()&&original->second&&std::remove((target+".unbound-old").c_str())!=0&&errno!=ENOENT)ok=false;
+        }else{
+            if(exists(target+".unbound-new")&&std::remove((target+".unbound-new").c_str())!=0)ok=false;
+            if(exists(target+".unbound-old")&&std::remove((target+".unbound-old").c_str())!=0)ok=false;
+        }
+        view.files("Cleaning up installation",++completed,plugin.managedPaths.size(),97,2);
     }
     const std::string preinstall = pluginPreinstallReceiptPath(plugin);
     if (exists(preinstall) && std::remove(preinstall.c_str()) != 0) ok = false;
     return ok;
 }
 
-bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) {
+bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error,
+                              const ProgressCallback& progress={},bool checkUnowned=true) {
+    PluginWorkProgress view{progress,{}, {}};
     const std::string journal = pluginTransactionPath(plugin);
     const std::string preinstall = pluginPreinstallReceiptPath(plugin);
     if (!recoverAtomicTextFile(journal)) {
@@ -2356,8 +2400,12 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
             error = "Could not clear an unused plugin receipt backup";
             return false;
         }
+        if(!checkUnowned)return true;
+        std::size_t checked=0;PluginParentCache parents;
         for (const auto& path : plugin.managedPaths) {
+            view.files("Checking saved install state",checked++,plugin.managedPaths.size());
             const std::string target = pluginTargetPath(path);
+            if(parents.missing(target))continue;
             if (exists(target + ".unbound-new") || exists(target + ".unbound-old")) {
                 error = "Unowned plugin recovery files were found beside " + path +
                         ". HQ left them untouched; remove or restore them on a PC before retrying.";
@@ -2373,7 +2421,8 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
     }
     std::uint64_t revision = 0;
     std::unordered_map<std::string, bool> existedBefore;
-    if (!parsePluginJournal(plugin, text, revision, existedBefore, error)) return false;
+    std::string transactionPhase;
+    if (!parsePluginJournal(plugin, text, revision, existedBefore, error,&transactionPhase)) return false;
 
     PluginRelease currentReceipt;
     bool receiptFound = false;
@@ -2383,18 +2432,20 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
     std::string matchError;
     const bool committed = receiptReadable && receiptFound &&
                            currentReceipt.revision == revision &&
-                           pluginFilesMatch(currentReceipt, matchError);
+                           pluginFilesMatch(currentReceipt, matchError,progress);
     if (committed) {
-        if (!cleanupPluginArtifacts(plugin) || std::remove(journal.c_str()) != 0) {
+        PluginVolumeCheckpoint checkpoint(plugin.appBundle);
+        if (!cleanupPluginArtifacts(plugin,progress) || !checkpoint.flush(error) || std::remove(journal.c_str()) != 0) {
             error = "The plugin update finished, but its recovery files could not be cleaned";
             return false;
         }
-        return true;
+        return checkpoint.flush(error);
     }
 
     // The receipt was not committed, so the journal proves these exact
     // suffix files belong to HQ's interrupted transaction. Restore the prior
     // installation without touching any other SD paths.
+    PluginVolumeCheckpoint checkpoint(plugin.appBundle);
     bool anyPreviousRenamed = false;
     std::size_t highestRenamedIndex = 0;
     for (std::size_t index = 0; index < plugin.managedPaths.size(); ++index) {
@@ -2407,6 +2458,7 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
     for (std::size_t index = 0; index < plugin.managedPaths.size(); ++index) {
         const auto& path = plugin.managedPaths[index];
         const std::string target = pluginTargetPath(path);
+        view.files("Recovering interrupted installation",index,plugin.managedPaths.size());
         const bool hadOriginal = existedBefore[lowerValue(path)];
         const std::string previous = target + ".unbound-old";
         if (hadOriginal) {
@@ -2423,8 +2475,8 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
                 // Original files are renamed in catalog order. With no prior
                 // .unbound-old, or only earlier entries renamed, this target
                 // has not been touched yet and must be left in place.
-                const bool untouched = (!anyPreviousRenamed || index > highestRenamedIndex) &&
-                                       exists(target);
+                const bool untouched = pluginOriginalUntouched(transactionPhase,exists(target),
+                    index,anyPreviousRenamed,highestRenamedIndex);
                 if (!untouched) {
                     error = "The interrupted plugin update is missing its recovery copy for " + path;
                     return false;
@@ -2440,6 +2492,7 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
             return false;
         }
     }
+    if(!checkpoint.flush(error))return false;
     const std::string receiptPath = pluginReceiptPath(plugin);
     if (exists(preinstall)) {
         if (exists(receiptPath) && std::remove(receiptPath.c_str()) != 0) {
@@ -2454,16 +2507,17 @@ bool recoverPluginTransaction(const WorkshopPlugin& plugin, std::string& error) 
         error = "Could not remove the interrupted plugin receipt";
         return false;
     }
+    if(!checkpoint.flush(error))return false;
     if (std::remove(journal.c_str()) != 0) {
         error = "The plugin files were restored, but the recovery journal remains";
         return false;
     }
-    return true;
+    return checkpoint.flush(error);
 }
 
 bool validatePluginZip(const std::string& archive, const WorkshopPlugin& plugin,
                        const PluginRelease& release, unsigned long long& expandedBytes,
-                       std::string& error) {
+                       std::string& error,bool verifyPayload=true) {
     expandedBytes = 0;
     if (release.pluginKey != plugin.key || release.files.size() != plugin.managedPaths.size() ||
         release.files.empty() || release.files.size() > workshopFileLimit(plugin)) {
@@ -2533,6 +2587,7 @@ bool validatePluginZip(const std::string& archive, const WorkshopPlugin& plugin,
             return false;
         }
         expandedBytes += info.size;
+        if(!verifyPayload)continue;
         zip_file_t* entry = zip_fopen_index(zip, index, ZIP_FL_UNCHANGED);
         if (!entry) { error = "Could not read plugin ZIP entry: " + name; zip_close(zip); return false; }
         Sha256 hash;
@@ -4638,14 +4693,14 @@ bool savePluginAutoUpdateSetting(const std::string& pluginKey, bool enabled,
     return true;
 }
 
-bool inspectPluginInstall(const WorkshopPlugin& plugin, const PluginRelease* latest,
+static bool inspectPluginInstallImpl(const WorkshopPlugin& plugin, const PluginRelease* latest,
                           PluginInstallStatus& status, std::string& warning,
-                          bool allowRecoveryWrites) {
+                          bool allowRecoveryWrites,const ProgressCallback& progress) {
     status = {};
     warning.clear();
     std::string recoveryError;
     if (allowRecoveryWrites) {
-        if (!recoverPluginTransaction(plugin, recoveryError)) {
+        if (!recoverPluginTransaction(plugin, recoveryError,progress)) {
             status.presence = PluginPresence::Damaged;
             warning = recoveryError;
             return false;
@@ -4678,8 +4733,8 @@ bool inspectPluginInstall(const WorkshopPlugin& plugin, const PluginRelease* lat
         return false;
     }
     if (!receiptFound) {
-        bool any = false, all = false;
-        if (!curatedTargetsPresent(plugin, any, all, warning)) {
+        bool any = false;
+        if (!anyCuratedTargetPresent(plugin, any, warning,progress)) {
             status.presence = PluginPresence::Damaged;
             return false;
         }
@@ -4690,7 +4745,7 @@ bool inspectPluginInstall(const WorkshopPlugin& plugin, const PluginRelease* lat
     status.installedRevision = receipt.revision;
     status.installedVersion = receipt.version;
     std::string integrityError;
-    if (!pluginFilesMatch(receipt, integrityError)) {
+    if (!pluginFilesMatch(receipt, integrityError,progress)) {
         status.presence = PluginPresence::Damaged;
         status.repairable = true;
         warning = integrityError;
@@ -4711,10 +4766,13 @@ bool inspectPluginInstall(const WorkshopPlugin& plugin, const PluginRelease* lat
     return true;
 }
 
-bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plugin,
+static bool installPluginArchiveImpl(const std::string& archive, const WorkshopPlugin& plugin,
                           const PluginRelease& release, bool replaceUnmanaged,
                           std::string& error, const ProgressCallback& progress) {
-    if (!recoverPluginTransaction(plugin, error)) return false;
+    const auto installStarted=SDL_GetTicks();
+    PluginWorkProgress view{progress,{}, {}};
+    if(progress)progress("Preparing installation","Checking saved state and the verified archive...",0);
+    if (!recoverPluginTransaction(plugin, error,progress,false)) return false;
     struct stat archiveInfo{};
     if (stat(archive.c_str(), &archiveInfo) != 0 || !S_ISREG(archiveInfo.st_mode) ||
         static_cast<std::uint64_t>(archiveInfo.st_size) != release.compressedBytes ||
@@ -4729,7 +4787,7 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
         return false;
     }
     unsigned long long expandedBytes = 0;
-    if (!validatePluginZip(archive, plugin, release, expandedBytes, error)) return false;
+    if (!validatePluginZip(archive, plugin, release, expandedBytes, error,!plugin.appBundle)) return false;
 
     PluginRelease previousReceipt;
     bool receiptFound = false;
@@ -4746,8 +4804,8 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
             return false;
         }
     } else {
-        bool any = false, all = false;
-        if (!curatedTargetsPresent(plugin, any, all, error)) return false;
+        bool any = false;
+        if (!anyCuratedTargetPresent(plugin, any, error,progress)) return false;
         if (any && !replaceUnmanaged) {
             error = "Existing unmanaged Aroma files were found. Use Replace & Manage from the plugin page to preserve and replace them explicitly.";
             return false;
@@ -4755,11 +4813,16 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
     }
 
     unsigned long long existingBytes = 0;
+    std::size_t inspected=0;PluginParentCache parents;
     std::unordered_map<std::string, bool> existedBefore;
     for (const auto& path : plugin.managedPaths) {
+        view.files("Checking installation destinations",inspected++,plugin.managedPaths.size(),0,3);
         const std::string target = pluginTargetPath(path);
         struct stat info{};
-        const bool present = stat(target.c_str(), &info) == 0;
+        const bool missingParent=parents.missing(target);
+        const int inspectedTarget=missingParent?-1:stat(target.c_str(),&info);
+        const bool present=inspectedTarget==0;
+        if(!missingParent&&inspectedTarget!=0&&errno!=ENOENT){error="Could not inspect "+path;return false;}
         if (present && !S_ISREG(info.st_mode)) {
             error = "A plugin destination is not a regular file: " + path;
             return false;
@@ -4774,7 +4837,7 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
             existingBytes += size;
         }
         existedBefore.emplace(lowerValue(path), present);
-        if (exists(target + ".unbound-new") || exists(target + ".unbound-old")) {
+        if (!missingParent&&(exists(target + ".unbound-new") || exists(target + ".unbound-old"))) {
             error = "Unowned recovery files were found beside " + path +
                     ". HQ left them untouched.";
             return false;
@@ -4794,13 +4857,16 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
             return false;
         }
     }
-    std::string journalText = "# UNBOUND_PLUGIN_TRANSACTION_V1\nREVISION|" +
+    std::string journalText = "# UNBOUND_PLUGIN_TRANSACTION_V2\nREVISION|" +
                               std::to_string(release.revision) + "\n";
     for (const auto& path : plugin.managedPaths)
         journalText += "FILE|" + path + "|" +
                        (existedBefore[lowerValue(path)] ? "1\n" : "0\n");
     const std::string journal = pluginTransactionPath(plugin);
-    if (!writeTextFileAtomic(journal, journalText, error)) {
+    const auto setPhase=[&](const char* phase,std::string& failure){
+        return writeTextFileAtomic(journal,journalText+"PHASE|"+phase+"\n",failure);
+    };
+    if (!setPhase("STAGING",error)) {
         if (exists(preinstall)) std::remove(preinstall.c_str());
         error = "Could not begin the plugin transaction: " + error;
         return false;
@@ -4808,104 +4874,92 @@ bool installPluginArchive(const std::string& archive, const WorkshopPlugin& plug
 
     auto failAndRecover = [&](const std::string& reason) {
         std::string recoveryError;
-        if (!recoverPluginTransaction(plugin, recoveryError))
+        if (!recoverPluginTransaction(plugin, recoveryError,progress))
             error = reason + "\nAutomatic rollback also failed: " + recoveryError;
         else error = reason;
         return false;
     };
 
-    FileIoContext io;
-    if (!io.ready()) return failAndRecover("Could not allocate plugin ZIP transfer buffers");
-    int zipError = 0;
-    zip_t* zip = zip_open(archive.c_str(), ZIP_RDONLY, &zipError);
-    if (!zip) return failAndRecover("Could not reopen the verified plugin ZIP");
-    InstallProgress installProgress{&progress, expandedBytes, 0, {}};
-    installProgress.report(plugin.appBundle?"Preparing the app and plugin bundle...":"Preparing Aroma plugin files...");
-    for (const auto& file : release.files) {
-        const zip_int64_t index = zip_name_locate(zip, file.archivePath.c_str(), 0);
-        if (index < 0) {
-            zip_close(zip);
-            return failAndRecover("The verified plugin ZIP changed while being installed");
-        }
-        const std::string target = pluginTargetPath(file.archivePath);
-        if (!io.prepareDirectory(parentPath(target))) {
-            zip_close(zip);
-            return failAndRecover(io.directoryError());
-        }
-        const std::string temporary = target + ".unbound-new";
-        FILE* output = std::fopen(temporary.c_str(), "wb");
-        if (!output) {
-            zip_close(zip);
-            return failAndRecover("Could not stage " + file.archivePath);
-        }
-        if (std::setvbuf(output, io.output.data(), _IOFBF, io.output.size()) != 0) {
-            std::fclose(output);
-            zip_close(zip);
-            return failAndRecover("Could not buffer " + file.archivePath);
-        }
-        zip_file_t* entry = zip_fopen_index(zip, static_cast<zip_uint64_t>(index),
-                                            ZIP_FL_UNCHANGED);
-        if (!entry) {
-            std::fclose(output);
-            zip_close(zip);
-            return failAndRecover("Could not open " + file.archivePath + " in the ZIP");
-        }
-        Sha256 writtenHash;
-        bool ok = true;
-        unsigned long long written = 0;
-        const std::string phase = "Unpacking " + leafName(file.archivePath) + "...";
-        for (;;) {
-            const zip_int64_t count = zip_fread(entry, io.transfer.data(), io.transfer.size());
-            if (count < 0) { ok = false; break; }
-            if (!count) break;
-            const auto chunkBytes = static_cast<std::size_t>(count);
-            if (written > file.bytes || chunkBytes > file.bytes - written ||
-                std::fwrite(io.transfer.data(), 1, chunkBytes, output) != chunkBytes) {
-                ok = false;
-                break;
-            }
-            writtenHash.update(io.transfer.data(), chunkBytes);
-            written += chunkBytes;
-            installProgress.report(phase, static_cast<unsigned long long>(count));
-        }
-        if (zip_fclose(entry) != 0) ok = false;
-        if (ok && std::fflush(output) != 0) ok = false;
-        if (ok && fsync(fileno(output)) != 0) ok = false;
-        if (std::fclose(output) != 0) ok = false;
-        if (!ok || written != file.bytes ||
-            lowerValue(writtenHash.finish()) != lowerValue(file.sha256)) {
-            zip_close(zip);
-            return failAndRecover("Could not safely stage " + file.archivePath);
-        }
+    const auto files=pluginStageFiles(release);
+    FileIoContext folders;
+    if(!folders.ready())return failAndRecover("Could not allocate directory preparation buffers");
+    for(const auto& file:files)
+        if(!folders.prepareDirectory(parentPath(file.target)))return failAndRecover(folders.directoryError());
+    PluginVolumeCheckpoint checkpoint(plugin.appBundle);
+    const auto barrier=[&](const char* phase,int percent){
+        appendPerformanceLog("plugin-phase",true,"phase="+std::string(phase)+"|elapsed_ms="+std::to_string(SDL_GetTicks()-installStarted));
+        if(progress)progress(phase,"Flushing the verified SD changes safely...",percent);
+        return checkpoint.flush(error);
+    };
+    unsigned workers=0;
+    if(!stagePluginFiles(archive,files,!checkpoint.batched,[&](std::size_t done,std::size_t total){
+        view.files("Unpacking files (up to 2 workers)",done,total,3,67);
+    },error,&workers))return failAndRecover(error);
+    if(!barrier("Saving staged files",70))return failAndRecover(error);
+    if(!setPhase("PRESERVING",error))return failAndRecover(error);
+    for(std::size_t i=0;i<plugin.managedPaths.size();++i){
+        const auto& path=plugin.managedPaths[i];const auto target=pluginTargetPath(path);
+        view.files("Preserving previous files",i,files.size(),70,5);
+        if(existedBefore[lowerValue(path)]&&std::rename(target.c_str(),(target+".unbound-old").c_str())!=0)
+            return failAndRecover("Could not preserve the installed copy of "+path);
     }
-    installProgress.finishing(plugin.appBundle?"Activating the verified app and plugin files...":"Activating the verified Aroma plugin files...");
-    if (zip_close(zip) != 0)
-        return failAndRecover("Could not close the plugin ZIP cleanly");
-
-    for (const auto& path : plugin.managedPaths) {
-        if (!existedBefore[lowerValue(path)]) continue;
-        const std::string target = pluginTargetPath(path);
-        if (std::rename(target.c_str(), (target + ".unbound-old").c_str()) != 0)
-            return failAndRecover("Could not preserve the installed copy of " + path);
+    if(!barrier("Saving recovery copies",75))return failAndRecover(error);
+    if(!setPhase("ACTIVATING",error))return failAndRecover(error);
+    for(std::size_t i=0;i<plugin.managedPaths.size();++i){
+        const auto& path=plugin.managedPaths[i];const auto target=pluginTargetPath(path);
+        view.files("Activating verified files",i,files.size(),75,10);
+        if(std::rename((target+".unbound-new").c_str(),target.c_str())!=0)
+            return failAndRecover("Could not activate "+path);
     }
-    for (const auto& path : plugin.managedPaths) {
-        const std::string target = pluginTargetPath(path);
-        if (std::rename((target + ".unbound-new").c_str(), target.c_str()) != 0)
-            return failAndRecover("Could not commit " + path);
+    if(!barrier("Saving activated files",85))return failAndRecover(error);
+    if(!verifyPluginFiles(files,[&](std::size_t done,std::size_t total){
+        view.files("Verifying installed files",done,total,85,10);
+    },error))return failAndRecover(error);
+    if(!writeTextFileAtomic(receiptPath,serializePluginRelease(release),error))
+        return failAndRecover("Could not save the verified installation receipt: "+error);
+    if(!barrier("Saving installation receipt",97)){
+        error+=". Installed files are verified; the journal and recovery copies were kept.";return false;
     }
-    if (!writeTextFileAtomic(receiptPath, serializePluginRelease(release), error))
-        return failAndRecover("Could not commit the plugin installation receipt: " + error);
-
-    // Once the receipt and both files agree, the transaction is complete. If
-    // cleanup is interrupted, the journal lets the next run finish safely.
-    if (!cleanupPluginArtifacts(plugin) ||
-        (std::remove(journal.c_str()) != 0 && exists(journal))) {
-        error = "The verified plugin files and receipt were committed, but HQ could not remove all transaction recovery files. The package was retained; relaunch HQ to retry recovery before using the plugin.";
-        installProgress.finish();
+    if(!cleanupPluginArtifacts(plugin,progress,&existedBefore)||!checkpoint.flush(error)){
+        error="Files are installed and verified, but cleanup needs another attempt. Relaunch HQ; its recovery journal was kept.";
         return false;
     }
-    installProgress.finish();
+    if(std::remove(journal.c_str())!=0&&exists(journal)){
+        error="Files are installed and verified, but the recovery reminder could not be removed.";return false;
+    }
+    if(!checkpoint.flush(error))return false;
+    if(progress)progress("Installation complete","All files are installed, verified and ready. Restart the console to load the plugin.",100);
+    appendPerformanceLog("plugin-install",true,"files="+std::to_string(files.size())+"|workers="+
+        std::to_string(workers)+"|batch_flush="+(checkpoint.batched?"1":"0")+"|total_ms="+std::to_string(SDL_GetTicks()-installStarted));
     return true;
+}
+
+bool inspectPluginInstall(const WorkshopPlugin& plugin,const PluginRelease* latest,
+                          PluginInstallStatus& status,std::string& warning,
+                          bool allowRecoveryWrites,const ProgressCallback& progress){
+    const BackgroundTickCallback tick=progress?BackgroundTickCallback{[]{if(operationFrameCallback)operationFrameCallback();}}:BackgroundTickCallback{};
+    return runBackgroundOperation("HQ app/plugin inspection",progress,[&](const ProgressCallback& relay){
+        return inspectPluginInstallImpl(plugin,latest,status,warning,allowRecoveryWrites,relay);
+    },nullptr,tick);
+}
+
+bool installPluginArchive(const std::string& archive,const WorkshopPlugin& plugin,
+                          const PluginRelease& release,bool replaceUnmanaged,
+                          std::string& error,const ProgressCallback& progress){
+    InstallActivity activity(SDL_GetTicks());
+    const ProgressCallback display=progress?ProgressCallback{[&](const std::string& title,const std::string& detail,int percent){
+        const auto now=SDL_GetTicks();activity.observe(title,detail,percent,now);
+        const auto frame=activity.snapshot(now);progress(frame.title,frame.detail,frame.percent);
+    }}:ProgressCallback{};
+    const BackgroundTickCallback tick=progress?BackgroundTickCallback{[&]{
+        if(operationFrameCallback)operationFrameCallback();
+        const auto now=SDL_GetTicks();if(activity.pulseDue(now)){
+            const auto frame=activity.snapshot(now);progress(frame.title,frame.detail,frame.percent);
+        }
+    }}:BackgroundTickCallback{};
+    return runBackgroundOperation("HQ app/plugin install",display,[&](const ProgressCallback& relay){
+        return installPluginArchiveImpl(archive,plugin,release,replaceUnmanaged,error,relay);
+    },nullptr,tick);
 }
 
 bool synchronizeSdMods(const GameInstall& install, SdModSyncResult& result,
