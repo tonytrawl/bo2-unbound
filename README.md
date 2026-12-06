@@ -18,9 +18,9 @@ HQ finds your supported game and official update, detects its region, language, 
 
 <div align="center">
 
-**Guides:** [Install HQ](#installing-hq) Â· [Workshop](#workshop) Â· [Use local mods](#local-mods-and-mod-manager) Â· [Create mods with the Unbound T6 Mod Tool](README-T6_mod_Tool.md)
+**Guides:** [Install HQ](#installing-hq) · [Workshop](#workshop) · [Use local mods](#local-mods-and-mod-manager) · [Create mods with the Unbound T6 Mod Tool](README-T6_mod_Tool.md)
 
-**Open source:** [View the app source](source/) Â· [Build HQ](docs/BUILD.md) Â· [GPLv3 license](LICENSE)
+**Open source:** [View the app source](source/) · [Build HQ](docs/BUILD.md) · [GPLv3 license](LICENSE)
 
 </div>
 
