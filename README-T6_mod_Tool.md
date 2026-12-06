@@ -10,7 +10,6 @@ formats.
 ## Contents
 
 - [Features](#features)
-- [Public build scope](#public-build-scope)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick start](#quick-start)
