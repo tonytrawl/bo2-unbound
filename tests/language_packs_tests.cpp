@@ -81,6 +81,17 @@ int main(){
     assert(workshopMove({1,2,0},1,1)==2&&workshopMove({2},0,0)==2);
     assert((mapPackPreviewLines("Adds Buried for Zombies, plus Cove, Detour, Rush, and Uplink for Multiplayer.")==std::pair<std::string,std::string>{"Buried","Cove, Detour, Rush, and Uplink"}));
     assert((mapPackPreviewLines("Adds Downhill for Multiplayer, plus Die Rise.")==std::pair<std::string,std::string>{"Die Rise","Downhill"}));
+    std::vector<WorkshopPlugin> plugins(5);for(std::size_t i=0;i<plugins.size();++i)plugins[i].name="Plugin "+std::to_string(i);
+    std::vector<PluginInstallStatus> statuses(5);
+    statuses[0].presence=PluginPresence::Managed;statuses[0].updateAvailable=true;
+    statuses[1].presence=PluginPresence::Unmanaged;
+    statuses[2].presence=PluginPresence::Damaged;statuses[2].installedRevision=2;statuses[2].repairable=true;
+    statuses[3].presence=PluginPresence::Damaged; // Unreadable state does not prove an installation.
+    const std::vector<bool> known(5,true),ready(5,true);
+    assert((workshopPlugins(plugins,statuses,known,ready,"",WorkshopFilter::Installed)==std::vector<std::size_t>{0,1,2}));
+    assert((workshopPlugins(plugins,statuses,known,ready,"",WorkshopFilter::Updates)==std::vector<std::size_t>{0}));
+    assert((workshopPlugins(plugins,statuses,known,ready,"Plugin 1",WorkshopFilter::Installed)==std::vector<std::size_t>{1}));
+    assert(workshopPlugins(plugins,statuses,std::vector<bool>(5,false),ready,"",WorkshopFilter::Installed).empty());
     assert(mapGridFocus(0,4,1,0)==1&&mapGridFocus(1,4,0,1)==3&&mapGridFocus(3,4,0,1)==4&&mapGridFocus(4,4,0,-1)==3);
     assert(mapGridFocus(0,0,0,1)==0&&mapGridFocus(0,1,0,1)==1&&mapGridFocus(1,1,0,-1)==0);
     assert(mapGridFocus(30,32,1,0)==31&&mapGridFocus(30,32,0,1)==32);

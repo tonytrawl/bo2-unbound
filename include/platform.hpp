@@ -160,6 +160,9 @@ bool loadPluginAutoUpdateSetting(const std::string& pluginKey, bool& enabled,
                                  bool allowRecoveryWrites = true);
 bool savePluginAutoUpdateSetting(const std::string& pluginKey, bool enabled,
                                  std::string& error);
+// Read-only catalog inventory: inspect receipts and launch files, without
+// fetching feeds, hashing large assets, or recovering/installing anything.
+bool inspectWorkshopPluginPresence(const WorkshopPlugin& plugin,PluginInstallStatus& status,std::string& warning);
 bool inspectPluginInstall(const WorkshopPlugin& plugin, const PluginRelease* latest,
                           PluginInstallStatus& status, std::string& warning,
                           bool allowRecoveryWrites = true, const ProgressCallback& progress = {});

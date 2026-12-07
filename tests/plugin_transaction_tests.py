@@ -12,7 +12,7 @@ root = Path(__file__).resolve().parents[1]
 source = (root / "source/platform.cpp").read_text(encoding="utf-8")
 a = source.index("std::string pluginReceiptPath(")
 b = source.index("\n}\n\nbool runInheritedRepairTask", a)
-c = source.index("static bool inspectPluginInstallImpl(")
+c = source.index("bool inspectWorkshopPluginPresence(")
 d = source.index("\nbool inspectPluginInstall(", c)
 with tempfile.TemporaryDirectory(prefix="hq-plugin-test-") as directory:
     temporary = Path(directory)

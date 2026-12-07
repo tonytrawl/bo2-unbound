@@ -1020,20 +1020,21 @@ void Ui::home(const GameInstall& install,const Release* release,const std::strin
         {"Language",displayLanguage(install.languageFolder),LightText}
     }};
     for(std::size_t i=0;i<rows.size();++i){
-        const int y=294+int(i)*29;
+        const int y=290+int(i)*25;
         text(regular18_,rows[i].label,896,y,Muted,134);
         text(regular18_,rows[i].value,1044,y,rows[i].color,198);
         SDL_SetRenderDrawColor(renderer_,43,49,53,255);
-        SDL_RenderDrawLine(renderer_,896,y+29,1242,y+29);
+        SDL_RenderDrawLine(renderer_,896,y+25,1242,y+25);
     }
-    const SDL_Rect launch{896,450,346,52};
+    const SDL_Rect launch{896,424,346,54};
     primaryAction(launch,repairNeeded?"Repair before playing":restartRequired?"Restart before playing":"Launch Game",
                   contentFocused&&selected==4);
     touchTarget(launch,TouchActionKind::HomeAction,4);
-    const SDL_Rect manage{896,513,346,31};
-    if(contentFocused&&selected==1)quietPanel(manage,true);
-    const std::string installNote=repairNeeded?"Resume installation":updateAvailable?"Update installed content  >":"Manage installation  >";
-    text(regular18_,installNote,906,517,contentFocused&&selected==1?accentColor():LightText,326);
+    const SDL_Rect manage{896,486,346,54};
+    const bool manageFocused=contentFocused&&selected==1;
+    quietPanel(manage,manageFocused);
+    const std::string installNote=repairNeeded?"Resume installation":updateAvailable?"Update installed content":"Manage installation";
+    text(bold20_,installNote,manage.x+manage.w/2,manage.y+13,manageFocused?accentColor():White,manage.w-30,true);
     touchTarget(manage,TouchActionKind::HomeAction,1);
     networkSummary(contentFocused&&selected==5);
     navigationRail(0);
@@ -1521,7 +1522,7 @@ void Ui::localModManager(const std::vector<LocalModInventoryItem>& mods,
     present();
 }
 
-void Ui::workshopHeader(WorkshopTab tab){
+void Ui::workshopHeader(WorkshopTab tab,const std::array<std::size_t,3>& counts){
     text(bold38_,tab==WorkshopTab::CustomPackages?"Install a ZIP":"Workshop",244,118,White,470);
     if(tab==WorkshopTab::CustomPackages){
         text(regular18_,"Install custom packages from your SD card.",244,173,Muted,1008);
@@ -1538,16 +1539,17 @@ void Ui::workshopHeader(WorkshopTab tab){
     roundRect({244,210,1008,48},8,raisedColor());
     for(int i=0;i<3;++i){
         const SDL_Rect segment{244+i*336,210,336,48};const bool active=tab==tabs[i];
-        if(active)roundRect({segment.x+4,214,328,40},5,config::ghostsMode()?SDL_Color{39,43,45,255}:SDL_Color{48,38,31,255});
-        text(bold20_,labels[i],segment.x+168,220,active?accentColor():Muted,312,true);
-        if(active){SDL_SetRenderDrawColor(renderer_,accentColor().r,accentColor().g,accentColor().b,255);SDL_RenderDrawLine(renderer_,segment.x+28,256,segment.x+308,256);}
+        if(active)roundRect({segment.x+4,214,328,40},5,SDL_Color{39,43,45,255});
+        text(bold20_,labels[i],segment.x+168,220,active?White:Muted,312,true);
+        if(active)roundRect({segment.x+28,254,segment.w-56,3},1,accentColor());
         touchTarget(segment,TouchActionKind::WorkshopTab,int(tabs[i]));
     }
     const char* filters[]={"All","Installed","Updates"};
     for(int i=0;i<3;++i){
-        const SDL_Rect chip{244+i*130,275,118,34};const bool active=int(workshopFilter_)==i;
-        if(active)quietPanel(chip,true);
-        text(regular18_,filters[i],chip.x+59,281,active?accentColor():Muted,108,true);
+        const SDL_Rect chip{244+i*174,275,162,36};const bool active=int(workshopFilter_)==i;
+        roundRect(chip,18,active?accentColor():raisedColor());
+        const auto label=std::string(filters[i])+" ("+std::to_string(counts[std::size_t(i)])+")";
+        text(regular18_,label,chip.x+chip.w/2,282,active?Ink:LightText,chip.w-16,true);
         touchTarget(chip,TouchActionKind::WorkshopFilter,i);
     }
     text(regular18_,"Name  A-Z",1152,282,Muted,100);
@@ -1610,21 +1612,24 @@ void Ui::workshopContent(WorkshopTab tab,const std::vector<MapPack>& maps,const 
     const bool mods=tab==WorkshopTab::Mods;
     std::string identity=std::string(mods?"workshop-mods-":"workshop-custom-maps-")+(config::ghostsMode()?"ghosts":"bo2")+workshopQuery_+std::to_string(int(workshopFilter_));
     for(const auto& map:maps)identity+='|'+map.id+'@'+map.full.version;
-    pump();beginTouch(identity);backdrop();header("");navigationRail(2);workshopHeader(tab);
+    pump();beginTouch(identity);backdrop();header("");navigationRail(2);
+    std::array<std::size_t,3> counts{};for(std::size_t i=0;i<counts.size();++i)counts[i]=workshopMaps(maps,installed,workshopQuery_,static_cast<WorkshopFilter>(i)).size();
+    workshopHeader(tab,counts);
     const auto visible=workshopMaps(maps,installed,workshopQuery_,workshopFilter_);
     const auto versionFor=[&](auto i){return i<installed.size()?installed[i]:std::string{};};
     const SDL_Rect clip{244,324,590,318};SDL_RenderSetClipRect(renderer_,&clip);
     for(std::size_t n=0;n<visible.size();++n){
         const auto i=visible[n];const SDL_Rect row{244,324+int(n)*74-scrollOffset,590,64};
         if(row.y+row.h<=clip.y||row.y>=clip.y+clip.h)continue;
-        quietPanel(row,i==selected);touchTarget(row,TouchActionKind::CustomMapRow,int(i),&clip);
+        quietPanel(row);if(i==selected){roundRect({row.x+1,row.y+1,row.w-2,row.h-2},7,raisedColor());roundRect({row.x,row.y+10,4,row.h-20},2,accentColor());}
+        touchTarget(row,TouchActionKind::CustomMapRow,int(i),&clip);
         roundRect({row.x+10,row.y+10,44,44},7,raisedColor());
         auto* icon=navigationIcons_[mods?3:2];const auto tint=i==selected?accentColor():Muted;
         SDL_SetTextureColorMod(icon,tint.r,tint.g,tint.b);const SDL_Rect symbol{row.x+20,row.y+20,24,24};SDL_RenderCopy(renderer_,icon,nullptr,&symbol);
         text(bold20_,maps[i].name,row.x+68,row.y+7,White,500);
         const auto v=versionFor(i);const bool update=!v.empty()&&compareVersions(v,maps[i].full.version)<0;
         const auto state=v.empty()?"Not installed":update?"Update available":"Installed";
-        text(regular18_,std::string(state)+"  /  v"+maps[i].full.version,row.x+68,row.y+35,v.empty()?Muted:update?accentColor():Green,500);
+        text(regular18_,std::string(state)+"  /  v"+(v.empty()?maps[i].full.version:v),row.x+68,row.y+35,v.empty()?Muted:update?accentColor():Green,500);
     }
     SDL_RenderSetClipRect(renderer_,nullptr);scrollBar(clip,scrollOffset,std::max(0,int(visible.size())*74-10-318));
     quietPanel({856,324,396,322});
@@ -1642,7 +1647,7 @@ void Ui::workshopContent(WorkshopTab tab,const std::vector<MapPack>& maps,const 
         wrapped(regular18_,map.description,{878,389,352,117},LightText);
         text(regular18_,"Latest  "+map.full.version+"  /  Installed  "+(version.empty()?"None":version),878,520,Muted,352);
         text(regular18_,release?displayPackageSize(release->compressedBytes)+"  /  Verified download":"Newer version installed",878,553,LightText,352);
-        const SDL_Rect install{878,591,352,43};primaryAction(install,action+(mods?" mod":" map"),true,installReady&&release);
+        const SDL_Rect install{878,591,352,43};primaryAction(install,action+(mods?" mod":" map"),false,installReady&&release);
         if(installReady&&release)touchTarget(install,TouchActionKind::CustomMapAction,int(i));
     }
     if(!notice.empty())text(regular18_,notice,244,642,Muted,1008);
@@ -1654,7 +1659,9 @@ void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,const std::vec
                        const std::string& catalogNotice,const std::vector<bool>& releaseReady){
     std::string identity="plugin-catalog|"+workshopQuery_+std::to_string(int(workshopFilter_));
     for(const auto& plugin:plugins)identity+='|'+plugin.key;
-    pump();beginTouch(identity);backdrop();header("");navigationRail(2);workshopHeader(WorkshopTab::Plugins);
+    pump();beginTouch(identity);backdrop();header("");navigationRail(2);
+    std::array<std::size_t,3> counts{};for(std::size_t i=0;i<counts.size();++i)counts[i]=workshopPlugins(plugins,statuses,checked,releaseReady,workshopQuery_,static_cast<WorkshopFilter>(i)).size();
+    workshopHeader(WorkshopTab::Plugins,counts);
     const auto visible=workshopPlugins(plugins,statuses,checked,releaseReady,workshopQuery_,workshopFilter_);
     const auto stateFor=[&](std::size_t i){
         std::pair<std::string,SDL_Color> state{"Open to check",Muted};
@@ -1671,7 +1678,8 @@ void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,const std::vec
     for(std::size_t n=0;n<visible.size();++n){
         const auto i=visible[n];const SDL_Rect row{244,324+int(n)*74-scrollOffset,590,64};
         if(row.y+row.h<=clip.y||row.y>=clip.y+clip.h)continue;
-        quietPanel(row,i==selected);touchTarget(row,TouchActionKind::PluginRow,int(i),&clip);
+        quietPanel(row);if(i==selected){roundRect({row.x+1,row.y+1,row.w-2,row.h-2},7,raisedColor());roundRect({row.x,row.y+10,4,row.h-20},2,accentColor());}
+        touchTarget(row,TouchActionKind::PluginRow,int(i),&clip);
         const SDL_Rect art{row.x+10,row.y+10,44,44};SDL_RenderCopy(renderer_,pluginArtwork(plugins[i]),nullptr,&art);
         text(bold20_,plugins[i].name,row.x+68,row.y+7,White,500);
         const auto state=stateFor(i);
@@ -1692,7 +1700,7 @@ void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,const std::vec
         wrapped(regular18_,plugin.description,{878,389,352,117},LightText);
         text(regular18_,"by "+plugin.creator,878,520,Muted,352);
         const auto state=stateFor(i);text(regular18_,state.first,878,553,state.second,352);
-        const SDL_Rect open{878,591,352,43};primaryAction(open,plugin.appBundle?"Manage app":"Manage plugin",true);
+        const SDL_Rect open{878,591,352,43};primaryAction(open,plugin.appBundle?"Manage app":"Manage plugin",false);
         touchTarget(open,TouchActionKind::PluginRow,int(i));
     }
     if(!catalogNotice.empty())text(regular18_,catalogNotice,244,642,Muted,1008);

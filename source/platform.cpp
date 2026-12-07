@@ -4754,6 +4754,54 @@ bool savePluginAutoUpdateSetting(const std::string& pluginKey, bool enabled,
     return true;
 }
 
+bool inspectWorkshopPluginPresence(const WorkshopPlugin& plugin,PluginInstallStatus& status,std::string& warning){
+    status={};warning.clear();PluginRelease receipt;bool found=false;
+    if(!loadPluginReceipt(plugin,receipt,found,warning,false)){
+        status.presence=PluginPresence::Damaged;return false;
+    }
+    if(found){status.installedRevision=receipt.revision;status.installedVersion=receipt.version;}
+    for(const auto& path:{pluginTransactionPath(plugin),pluginPreinstallReceiptPath(plugin)}){
+        if(exists(path)||exists(path+".unbound-new")||exists(path+".unbound-old")){
+            status.presence=PluginPresence::Damaged;status.repairable=found;
+            warning="An unfinished installation needs attention. Open the item to check recovery.";return false;
+        }
+    }
+    // Large app receipts can include thousands of achievements and textures.
+    // Presence is determined by the actual launchable app/plugin files; the
+    // existing detail/install path still verifies every approved file's SHA.
+    const auto launchFile=[](const std::string& path){return path.ends_with(".wuhb")||path.ends_with(".wps")||path.ends_with(".wms");};
+    std::vector<std::pair<std::string,std::uint64_t>> targets;
+    if(found){
+        for(const auto& file:receipt.files)if(!plugin.appBundle||launchFile(file.archivePath))targets.push_back({file.archivePath,file.bytes});
+    }else{
+        for(const auto& path:plugin.managedPaths)if(!plugin.appBundle||launchFile(path))targets.push_back({path,0});
+    }
+    bool any=false,missing=false;
+    if(targets.empty()){
+        warning="This listing has no app or plugin files to inspect.";status.presence=PluginPresence::Damaged;return false;
+    }
+    for(const auto& [path,bytes]:targets){
+        const auto target=pluginTargetPath(path);if(target.empty()){warning="Invalid curated installation path";status.presence=PluginPresence::Damaged;return false;}
+        struct stat info{};
+        if(stat(target.c_str(),&info)!=0){
+            if(errno==ENOENT){missing=true;continue;}
+            warning="Could not inspect "+path;status.presence=PluginPresence::Damaged;status.repairable=found;return false;
+        }
+        any=true;
+        if(!S_ISREG(info.st_mode)||(found&&(info.st_size<0||static_cast<std::uint64_t>(info.st_size)!=bytes))){
+            warning="An installed app/plugin file needs repair: "+path;status.presence=PluginPresence::Damaged;status.repairable=found;return true;
+        }
+    }
+    if(found){
+        status.presence=missing?PluginPresence::Damaged:PluginPresence::Managed;status.repairable=missing;
+        if(missing)warning="Some app/plugin files are missing. Open this item to repair its installation.";
+    }else{
+        status.presence=any?PluginPresence::Unmanaged:PluginPresence::NotInstalled;
+        if(any)status.installedVersion="Unknown";
+    }
+    return true;
+}
+
 static bool inspectPluginInstallImpl(const WorkshopPlugin& plugin, const PluginRelease* latest,
                           PluginInstallStatus& status, std::string& warning,
                           bool allowRecoveryWrites,const ProgressCallback& progress) {

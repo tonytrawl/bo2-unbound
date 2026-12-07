@@ -261,7 +261,7 @@ private:
     void present();
     void pill(const std::string& value, int x, int y, SDL_Color fill);
     SDL_Texture* pluginArtwork(const WorkshopPlugin& plugin) const;
-    void workshopHeader(WorkshopTab tab);
+    void workshopHeader(WorkshopTab tab,const std::array<std::size_t,3>& counts = {});
     CachedText richTexture(TTF_Font* font, const std::string& value, int width,
                            SDL_Color color);
     void prepareSupport(const std::string& report);

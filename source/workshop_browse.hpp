@@ -30,7 +30,8 @@ inline std::vector<std::size_t> workshopMaps(const std::vector<MapPack>& maps,co
 inline std::vector<std::size_t> workshopPlugins(const std::vector<WorkshopPlugin>& plugins,const std::vector<PluginInstallStatus>& statuses,const std::vector<bool>& checked,const std::vector<bool>& ready,const std::string& query,WorkshopFilter filter){
     return workshopIndices(plugins.size(),[&](auto i){
         const bool known=i<checked.size()&&checked[i]&&i<statuses.size();
-        const bool installed=known&&statuses[i].presence!=PluginPresence::NotInstalled;
+        const bool installed=known&&(statuses[i].presence==PluginPresence::Managed||statuses[i].presence==PluginPresence::Unmanaged||
+            (statuses[i].presence==PluginPresence::Damaged&&(statuses[i].installedRevision>0||statuses[i].repairable)));
         const bool updates=known&&i<ready.size()&&ready[i]&&statuses[i].updateAvailable;
         return workshopMatches(plugins[i].name,plugins[i].description+" "+plugins[i].creator,query,installed,updates,filter);
     },[&](auto i){return plugins[i].name;});

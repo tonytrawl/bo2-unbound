@@ -510,15 +510,43 @@ void refreshPluginRuntime(Ui& ui,PluginRuntime& runtime,int progressPercent,
 }
 
 bool openWorkshop(Ui& ui,std::vector<PluginRuntime>& runtimes,std::string& warning,
-                  bool requestRefresh){
+                  bool requestRefresh,const std::string* sharedFeed=nullptr){
     std::vector<WorkshopPlugin> plugins;
     if(!loadWorkshopCatalog(ui,plugins,warning,requestRefresh))return false;
     runtimes.clear();runtimes.reserve(plugins.size());
     for(auto& plugin:plugins){
         PluginRuntime runtime;runtime.plugin=std::move(plugin);
+        std::string releaseText,releaseError;
+        const auto cache=std::string(config::PluginCacheRoot)+"/"+lowerKey(runtime.plugin.key)+"-release.txt";
+        if(readTextFile(cache,releaseText,config::MaxManifestBytes))
+            runtime.releaseReady=parsePluginFeedText(releaseText,runtime.plugin,runtime.release,releaseError);
+        if(sharedFeed&&runtime.plugin.releaseFeedUrl==config::ReleasesUrl){
+            PluginRelease current;
+            if(parsePluginFeedText(*sharedFeed,runtime.plugin,current,releaseError)&&(!runtime.releaseReady||current.revision>runtime.release.revision)){
+                runtime.release=current;runtime.releaseReady=true;
+            }
+        }
+        if(!runtime.releaseReady&&runtime.plugin.key=="STARPAD"&&readTextFile("fs:/vol/content/catalogs/starpad-release.txt",releaseText,config::MaxManifestBytes))
+            runtime.releaseReady=parsePluginFeedText(releaseText,runtime.plugin,runtime.release,releaseError);
+        if(requestRefresh){
+            ui.loading("Refreshing Workshop",runtime.plugin.name+": checking the latest release...",-1);
+            runtime.releaseReady=fetchTrustedPluginRelease(runtime.plugin,runtime.release,runtime.feedStatus,releaseError);
+        }
         runtimes.push_back(std::move(runtime));
     }
-    return true;
+    const ProgressCallback progress=[&ui](const std::string& title,const std::string& detail,int percent){ui.loading(title,detail,percent);};
+    return runBackgroundOperation("Read Workshop installation inventory",progress,[&](const ProgressCallback& relay){
+        for(auto& runtime:runtimes){
+            if(relay)relay("Checking installed Workshop items",runtime.plugin.name+": reading local installation records...",-1);
+            std::string inspectionWarning;
+            inspectWorkshopPluginPresence(runtime.plugin,runtime.status,inspectionWarning);
+            runtime.checked=true;
+            if(runtime.releaseReady&&runtime.status.presence==PluginPresence::Managed)
+                runtime.status.updateAvailable=runtime.release.revision>runtime.status.installedRevision;
+            if(!inspectionWarning.empty())appendWarning(warning,runtime.plugin.name+": "+inspectionWarning);
+        }
+        return true;
+    });
 }
 
 bool downloadAndInstallPlugin(Ui& ui,PluginRuntime& runtime,bool replaceUnmanaged,
@@ -2019,7 +2047,7 @@ int main(){
             }else if(screen==Screen::Catalog&&touch->kind==TouchActionKind::WorkshopZip){
                 b=button::Y;
             }else if(screen==Screen::Catalog&&touch->kind==TouchActionKind::WorkshopFilter&&touch->value>=0&&touch->value<3){
-                workshopFilter=static_cast<WorkshopFilter>(touch->value);b=0;catalogScroll=catalogScrollTarget=0;
+                workshopFilter=static_cast<WorkshopFilter>(touch->value);sessionCustomMaps.dirty=sessionMods.dirty=true;b=0;catalogScroll=catalogScrollTarget=0;
                 sessionCustomMaps.scroll=sessionCustomMaps.scrollTarget=sessionMods.scroll=sessionMods.scrollTarget=0;redraw=true;
             }else if(screen==Screen::Catalog&&isWorkshopContentTab(workshopTab)&&
                      touch->kind==TouchActionKind::CustomMapRow&&touch->value>=0&&
@@ -2074,7 +2102,7 @@ int main(){
                 }
                 else if(homeAction==2){
                     std::string workshopWarning;
-                    openWorkshop(ui,pluginRuntimes,workshopWarning,false);
+                    openWorkshop(ui,pluginRuntimes,workshopWarning,false,&sharedReleaseFeed);
                     {
                         if(localPackageRepairPending)workshopTab=WorkshopTab::CustomPackages;
                         sessionCustomMaps.dirty=sessionMods.dirty=true;
@@ -2229,7 +2257,7 @@ int main(){
         }else if(screen==Screen::Catalog){
             if(b&button::B){screen=Screen::Home;dashboard.returnToMenu(2);notice.clear();catalogNotice.clear();redraw=true;continue;}
             if(workshopTab!=WorkshopTab::CustomPackages){
-                if(b&button::L){workshopFilter=static_cast<WorkshopFilter>((int(workshopFilter)+1)%3);redraw=true;}
+                if(b&button::L){workshopFilter=static_cast<WorkshopFilter>((int(workshopFilter)+1)%3);sessionCustomMaps.dirty=sessionMods.dirty=true;redraw=true;}
                 if(b&button::X){workshopQuery=searchWorkshop(ui,workshopQuery);(void)navigation.update(0,button::X,SDL_GetTicks());redraw=true;b=0;}
                 if(b&button::Y){zipReturnTab=workshopTab;workshopTab=WorkshopTab::CustomPackages;ui.invalidateTouch();b=0;}
                 if(b&(button::Left|button::Right)){
@@ -2299,7 +2327,7 @@ int main(){
                     const std::string selectedKey=selected<pluginRuntimes.size()?pluginRuntimes[selected].plugin.key:std::string{};
                     std::vector<PluginRuntime> refreshed;
                     std::string refreshStatus;
-                    if(openWorkshop(ui,refreshed,refreshStatus,true)){
+                    if(openWorkshop(ui,refreshed,refreshStatus,true,&sharedReleaseFeed)){
                         pluginRuntimes=std::move(refreshed);
                         const auto found=std::find_if(pluginRuntimes.begin(),pluginRuntimes.end(),
                             [&](const PluginRuntime& item){return item.plugin.key==selectedKey;});

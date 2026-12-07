@@ -77,6 +77,7 @@ $(BUILD): runtime-content
 clean:
 	@rm -fr $(BUILD) $(TARGET).wuhb $(TARGET).rpx $(TARGET).elf
 test:
+	@python3 tests/workshop_inventory_flow_tests.py
 	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/language_packs_tests.cpp source/model.cpp -o language_packs_tests
 	@./language_packs_tests
 	@rm -f language_packs_tests

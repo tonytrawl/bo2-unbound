@@ -81,6 +81,11 @@ int main(int argc,char** argv){
  const char* descriptions[]={"Die Rise, Nuketown Zombies / Downhill, Grind, Hydro, Mirage","Mob of the Dead / Magma, Encore, Vertigo, Studio","Buried / Cove, Detour, Rush, Uplink","Origins / Pod, Frost, Takeoff, Dig"};
  for(int i=0;i<4;++i){MapPack p;p.id="pack-"+std::to_string(i+1);p.name=std::string("Unbound DLC ")+std::to_string(i+1)+": "+names[i];p.description=descriptions[i];p.full.version="1.0.0";p.full.compressedBytes=(i+1)*400ULL*1024*1024;packs.push_back(p);}
  if(argc==4){std::ifstream file(argv[2]);const std::string feed((std::istreambuf_iterator<char>(file)),{});if(!parseMapPacks(feed,packs,error)||packs.size()!=4)return 20;}
+ ui.setNavigation(0,false);
+ Release latest{"UNIVERSAL",ReleaseKind::Full,"-","1.0.6","","",560543672};
+ ui.home(install,&latest,"# Unbound DLC 4 is live!\n\nOrigins, Workshop maps, and the latest UNC changes are here.",1,"");
+ if(!capture("home-manage-installation")||!tap(901,491,TouchActionKind::HomeAction,1)||!tap(1236,535,TouchActionKind::HomeAction,1)||!tap(1060,510,TouchActionKind::HomeAction,1))return 23;
+ ui.setNavigation(1,false);
  ui.mapPacks(packs,{true,true,true,true},{"","","",""},0,install,"",false,560543672);
  if(!capture("map-pack-picker")||!tap(1050,620,TouchActionKind::MapPackRow,4)||!tap(800,500,TouchActionKind::MapPackRow,3)||!tap(400,620,TouchActionKind::MapPackRow,5))return 3;
  ui.mapPacks(packs,{false,true,true,false},{"1.0.0","","","1.0.0"},2,install,"",true);
@@ -99,7 +104,7 @@ int main(int argc,char** argv){
  if(kino>=maps.size()||nacht>=maps.size()||octagonal>=maps.size())return 22;
  std::vector<std::string> mapVersions;for(const auto& map:maps)mapVersions.push_back(map.full.version);mapVersions[nacht].clear();
  ui.setWorkshopBrowse("",WorkshopFilter::All);ui.workshopContent(WorkshopTab::CustomMaps,maps,mapVersions,kino,0,"",true);
- if(!capture("workshop-custom-maps")||!tap(400,240,TouchActionKind::WorkshopTab,int(WorkshopTab::CustomMaps))||!tap(830,145,TouchActionKind::WorkshopSearch,0)||!tap(1150,145,TouchActionKind::WorkshopZip,0)||!tap(550,290,TouchActionKind::WorkshopFilter,2)||!tap(400,430,TouchActionKind::CustomMapRow,int(nacht))||!tap(1000,610,TouchActionKind::CustomMapAction,int(kino)))return 7;
+ if(!capture("workshop-custom-maps")||!tap(400,240,TouchActionKind::WorkshopTab,int(WorkshopTab::CustomMaps))||!tap(830,145,TouchActionKind::WorkshopSearch,0)||!tap(1150,145,TouchActionKind::WorkshopZip,0)||!tap(670,290,TouchActionKind::WorkshopFilter,2)||!tap(400,430,TouchActionKind::CustomMapRow,int(nacht))||!tap(1000,610,TouchActionKind::CustomMapAction,int(kino)))return 7;
  ui.setWorkshopBrowse("ascension",WorkshopFilter::Installed);ui.workshopContent(WorkshopTab::CustomMaps,maps,mapVersions,octagonal,0,"",true);
  if(!capture("workshop-search-filter")||!tap(400,350,TouchActionKind::CustomMapRow,int(octagonal)))return 8;
  ui.setWorkshopBrowse("none",WorkshopFilter::All);ui.workshopContent(WorkshopTab::CustomMaps,maps,{},0,0,"",true);if(!capture("workshop-no-matches"))return 9;
@@ -111,6 +116,15 @@ int main(int argc,char** argv){
  std::vector<PluginInstallStatus> status(3);status[0].presence=PluginPresence::Managed;status[0].installedVersion="0.8.32";
  ui.pluginCatalog(plugins,status,{true,true,true},0,0,"",{true,true,true});
  if(!capture("workshop-apps-plugins")||!tap(1000,610,TouchActionKind::PluginRow,0)||!tap(1100,235,TouchActionKind::WorkshopTab,int(WorkshopTab::Plugins)))return 11;
+ ui.setWorkshopBrowse("",WorkshopFilter::Installed);
+ ui.pluginCatalog(plugins,status,{true,true,true},0,0,"",{true,true,true});
+ if(!capture("workshop-installed-apps")||!tap(400,350,TouchActionKind::PluginRow,0)||!tap(500,290,TouchActionKind::WorkshopFilter,1))return 24;
+ ui.setWorkshopBrowse("",WorkshopFilter::Installed);
+ ui.workshopContent(WorkshopTab::CustomMaps,maps,mapVersions,kino,0,"",true);
+ if(!capture("workshop-installed-maps"))return 25;
+ config::activeGame=Game::Ghosts;
+ ui.pluginCatalog(plugins,status,{true,true,true},0,0,"",{true,true,true});if(!capture("workshop-installed-ghosts"))return 26;
+ config::activeGame=Game::BlackOpsII;
  ui.workshopSearch("OCTAGONAL",1,0);if(!capture("workshop-search-keyboard")||!tap(300,320,TouchActionKind::SearchKey,0))return 12;
  ui.localPackages("fs:/vol/external01",{},0,0,"",false);if(!capture("workshop-install-zip"))return 13;
  ui.shutdown();std::cout<<"Real SDL catalog renders and touch targets passed\n";return 0;

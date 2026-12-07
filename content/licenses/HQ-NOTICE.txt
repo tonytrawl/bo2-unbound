@@ -37,3 +37,7 @@ Modified revision r71, 2026-12-06:
 Redesigned the map-pack picker and searchable Workshop. Added automatic,
 content-dependent language packages applied after Core and main map packs,
 with verified locale routing and interrupted-install recovery.
+
+Modified revision r72, 2026-12-07:
+Populate Workshop installed inventory on entry, clarify category/filter focus,
+and enlarge the home installation control with matching D-pad navigation.

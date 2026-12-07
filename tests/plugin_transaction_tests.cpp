@@ -168,9 +168,41 @@ void changingStarPadRecovery(){
     assert(!exists(pluginTransactionPath(f.plugin)));f.clean();
     std::cout<<"StarPad recovery follows saved journal paths after catalog counts change\n";
 }
+void catalogPresence(){
+    {Fixture f;PluginInstallStatus status;std::string warning;
+        assert(inspectWorkshopPluginPresence(f.plugin,status,warning));
+        assert(status.presence==PluginPresence::Managed&&status.installedVersion=="0.1.0"&&status.installedRevision==7);
+        // Overview stays bounded to launch files instead of reading thousands of assets.
+        std::remove(pluginTargetPath("wiiu/achievements/popup/icons/test.tex").c_str());
+        assert(inspectWorkshopPluginPresence(f.plugin,status,warning)&&status.presence==PluginPresence::Managed);
+        assert(inspectPluginInstallImpl(f.plugin,nullptr,status,warning,false,{})&&status.presence==PluginPresence::Damaged);
+    }
+    {Fixture f;PluginInstallStatus status;std::string warning;
+        std::remove(pluginReceiptPath(f.plugin).c_str());
+        assert(inspectWorkshopPluginPresence(f.plugin,status,warning)&&status.presence==PluginPresence::Unmanaged);
+        std::remove(pluginTargetPath("wiiu/apps/AchievementCentreGX2.wuhb").c_str());
+        std::remove(pluginTargetPath("wiiu/environments/aroma/plugins/AchievementPlugin.wps").c_str());
+        assert(inspectWorkshopPluginPresence(f.plugin,status,warning)&&status.presence==PluginPresence::NotInstalled);
+    }
+    {Fixture f;PluginInstallStatus status;std::string warning;
+        std::remove(pluginTargetPath("wiiu/environments/aroma/plugins/AchievementPlugin.wps").c_str());
+        assert(inspectWorkshopPluginPresence(f.plugin,status,warning)&&status.presence==PluginPresence::Damaged&&status.repairable);
+    }
+    {Fixture f;PluginInstallStatus status;std::string warning,error;
+        assert(writeTextFileAtomic(pluginTransactionPath(f.plugin),"unfinished transaction",error));
+        const auto stage=pluginTargetPath(f.plugin.managedPaths.front())+".unbound-new";std::ofstream(stage)<<"saved partial";
+        assert(!inspectWorkshopPluginPresence(f.plugin,status,warning)&&status.presence==PluginPresence::Damaged&&status.installedRevision==7);
+        assert(read(pluginTransactionPath(f.plugin))=="unfinished transaction"&&read(stage)=="saved partial");f.allOld();
+    }
+    {Fixture f;PluginInstallStatus status;std::string warning;
+        f.plugin.appBundle=false;f.plugin.key="PLUGIN";f.plugin.managedPaths={"wiiu/environments/aroma/plugins/AchievementPlugin.wps"};
+        assert(inspectWorkshopPluginPresence(f.plugin,status,warning)&&status.presence==PluginPresence::Unmanaged);
+    }
+    std::cout<<"Workshop presence: installed apps/plugins visible without opening details, manual installs, missing launch files, bounded asset IO and read-only recovery states passed\n";
+}
 int main(int argc,char** argv){
     assert(argc==1||argc==2);
-    if(argc==1){regressions();changingStarPadFiles();changingStarPadRecovery();return 0;}
+    if(argc==1){catalogPresence();regressions();changingStarPadFiles();changingStarPadRecovery();return 0;}
     const auto archive=fs::absolute(argv[1]);const auto catalog=read("content/catalogs/starpad-catalog.txt"),feed=read("content/catalogs/starpad-release.txt");
     auto plugins=parsePluginCatalog(catalog);assert(plugins.size()==1);PluginRelease release;assert(parsePluginRelease(feed,plugins[0],release));
     char name[]="/tmp/hq-starpad-real-XXXXXX";auto* temp=mkdtemp(name);assert(temp);const auto original=fs::current_path();

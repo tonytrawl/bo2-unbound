@@ -40,13 +40,13 @@ public:
             else if((buttons&button::Up)&&section_>0)--section_;
             else if((buttons&button::Down)&&section_<5)++section_;
         }else if(buttons&button::Left){
-            if(action_==4)action_=1;else menuFocused_=true;
+            if(action_==4||action_==1)action_=0;else menuFocused_=true;
         }else if(buttons&button::Right){
-            if(action_==0||action_==1)action_=4;
+            if(action_==0)action_=4;
         }else if(buttons&button::Up){
-            if(action_==1||action_==4)action_=5;else if(action_==5)action_=0;
+            if(action_==1)action_=4;else if(action_==5)action_=1;else if(action_==4)action_=0;
         }else if(buttons&button::Down){
-            if(action_==0)action_=5;else if(action_==5)action_=1;
+            if(action_==4)action_=1;else if(action_==0||action_==1)action_=5;
         }
         return oldSection!=section_||oldAction!=action_||oldFocus!=menuFocused_;
     }
