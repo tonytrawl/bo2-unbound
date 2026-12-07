@@ -2,6 +2,7 @@
 
 #include "model.hpp"
 #include "map_packs.hpp"
+#include "workshop_browse.hpp"
 #include "network_stats.hpp"
 #include "network_globe.hpp"
 #include "touch.hpp"
@@ -37,8 +38,8 @@ public:
     static constexpr int LocalModListTop = 225;
     static constexpr int LocalModRowHeight = 82;
     static constexpr SDL_Rect ContentQueueViewport{244,266,606,292};
-    static constexpr int PluginCatalogListTop = 234;
-    static constexpr int PluginCatalogRowHeight = 142;
+    static constexpr int PluginCatalogListTop = 324;
+    static constexpr int PluginCatalogRowHeight = 74;
     bool initialize(std::string& error);
     void shutdown();
     void pump();
@@ -87,9 +88,11 @@ public:
                        bool sdAvailable, bool repair, bool update, bool mapsAvailable = false);
     void contentQueue(const std::vector<std::pair<std::string,std::string>>& rows,
                       const GameInstall& install, const std::string& total, int scroll);
+    void setWorkshopBrowse(const std::string& query,WorkshopFilter filter){workshopQuery_=query;workshopFilter_=filter;}
+    void workshopSearch(const std::string& query,int row,int column);
     void mapPacks(const std::vector<MapPack>& packs, const std::vector<bool>& selected,
                   const std::vector<std::string>& versions, int focused,
-                  const GameInstall& install, const std::string& notice, bool reinstall = false);
+                  const GameInstall& install, const std::string& notice, bool reinstall = false,std::uint64_t coreBytes = 0);
     void news(const std::string& changes, int scrollOffset);
     void network();
     void setNetwork(const NetworkStats& stats,float yaw,float pitch){networkStats_=stats;globeYaw_=yaw;globePitch_=pitch;}
@@ -131,6 +134,8 @@ public:
                        int selectedRow, int selectedColumn);
 
 private:
+    std::string workshopQuery_;
+    WorkshopFilter workshopFilter_=WorkshopFilter::All;
     NetworkStats networkStats_;
     NetworkGlobe networkGlobe_;
     float globeYaw_=0,globePitch_=0;

@@ -32,3 +32,8 @@ Third-party code, fonts, icons, images and other assets retain their own
 licenses and notices. This license change does not relicense third-party
 material or grant rights to game assets. Keep bundled attribution and license
 files with the corresponding materials.
+
+Modified revision r71, 2026-12-06:
+Redesigned the map-pack picker and searchable Workshop. Added automatic,
+content-dependent language packages applied after Core and main map packs,
+with verified locale routing and interrupted-install recovery.

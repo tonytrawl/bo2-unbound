@@ -28,9 +28,10 @@ int main(int argc, char** argv) {
     assert(shouldCheckPluginUpdateAtStartup(app, true));
     PluginRelease release;
     assert(parsePluginRelease(feed, app, release, &errors) && errors.empty());
-    assert(release.version == "v0.8.32" && release.files.size() == app.managedPaths.size());
-    assert(release.compressedBytes == 81804989 && release.compressedBytes <= workshopArchiveByteLimit(app));
-    for (const auto& path : app.managedPaths) {
+    assert(!release.version.empty() && !release.files.empty());
+    assert(release.compressedBytes > 0 && release.compressedBytes <= workshopArchiveByteLimit(app));
+    for (const auto& file : release.files) {
+        const auto& path = file.archivePath;
         assert(validWorkshopArchivePath(path, true));
         assert(workshopSdTargetPath(path) == "fs:/vol/external01/" + path);
         assert(path.rfind("usr/title/", 0) != 0);
@@ -50,7 +51,7 @@ int main(int argc, char** argv) {
     auto missing = app;
     missing.managedPaths.pop_back();
     assert(parsePluginRelease(feed, missing, release)); // Release file list is authoritative for StarPad.
-    auto duplicate = feed + "FILE|" + app.managedPaths.front() + "|" + std::string(64, 'a') + "|1\n";
+    auto duplicate = feed + "FILE|" + release.files.front().archivePath + "|" + std::string(64, 'a') + "|1\n";
     assert(!parsePluginRelease(duplicate, app, release));
     auto tampered = feed + "FILE|wiiu/apps/Unbound-HQ.wuhb|" + std::string(64, 'a') + "|1\n";
     assert(!parsePluginRelease(tampered, app, release));

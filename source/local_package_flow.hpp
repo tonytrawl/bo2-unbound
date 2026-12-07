@@ -21,7 +21,7 @@ LocalPackageBrowserResult openLocalPackages(Ui& ui,const GameInstall& install,bo
         if(touch&&touch->kind==TouchActionKind::Sidebar)return {-1,touch->value,false};
         if(touch&&touch->kind==TouchActionKind::WorkshopTab&&touch->value>=0&&touch->value<int(WorkshopTab::CustomPackages))return {touch->value,-1,false};
         if(buttons&button::L)return {-1,2,false};
-        if(buttons&button::Left)return {int(WorkshopTab::Mods),-1,false,input.held|button::Left};
+        if(buttons&button::Left)return {-1,2,false,input.held|button::Left};
         if(buttons&(button::B|button::Y)){
             if(!folder.empty()&&folder!=SdBrowseRoot)browse(folder.substr(0,folder.find_last_of('/')));
             else if(buttons&button::B)return {-1,2,false};

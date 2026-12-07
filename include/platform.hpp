@@ -95,7 +95,8 @@ bool retireModLink(bool& changed, std::string& error);
 bool installMapArchive(const std::string& archive, const GameInstall& install,
                        const std::string& id, const std::string& version,
                        std::string& error, const ProgressCallback& progress = {},
-                       const std::function<bool(std::string&)>& beforeMutation = {});
+                       const std::function<bool(std::string&)>& beforeMutation = {},
+                       const std::string& languageArchiveSha = {});
 bool installTesterArchive(const GameInstall& install, std::string& error,
                           const ProgressCallback& progress = {});
 bool listSdPackages(const std::string& directory,std::vector<SdPackageEntry>& entries,std::string& error);

@@ -1093,72 +1093,78 @@ void Ui::contentQueue(const std::vector<std::pair<std::string,std::string>>& row
 
 void Ui::mapPacks(const std::vector<MapPack>& packs,const std::vector<bool>& selected,
                   const std::vector<std::string>& versions,int focused,
-                  const GameInstall& install,const std::string& notice,bool reinstall){
-    pump();beginTouch("map-packs|"+install.languageFolder);backdrop();header("");installSteps(0);
-    text(bold38_,"Choose your content",244,116,White,1008);
-    text(regular18_,"Keep Core installed. Add the map packs you want to play.",244,173,Muted,1008);
-    quietPanel({244,263,1008,52});
-    checkmark({264,280,20,20},accentColor());
-    text(bold20_,"Unbound Core",300,275,White,310);
-    text(regular18_,"Required",610,277,Muted,160);
-    text(regular18_,deviceName(install.update.device),965,277,LightText,267);
-
+                  const GameInstall& install,const std::string& notice,bool reinstall,std::uint64_t coreBytes){
+    std::string identity="map-packs|"+install.update.root+"|"+install.languageFolder;
+    for(const auto& pack:packs)identity+='|'+pack.id;
+    pump();beginTouch(identity);backdrop();header("");navigationRail(1);
+    text(bold38_,"Choose your content",244,118,White,1008);
+    text(regular18_,"Core keeps everything running. Pick the maps you want to play.",244,173,Muted,1008);
+    quietPanel({244,210,1008,66});
+    checkmark({264,231,23,23},accentColor());
+    text(bold20_,"Unbound Core",306,220,White,350);
+    text(regular18_,"Required  /  "+displayLanguage(install.languageFolder)+"  /  "+deviceName(install.update.device),306,248,Muted,640);
+    text(bold20_,coreBytes?displayPackageSize(coreBytes):"Current",1032,231,coreBytes?White:Green,200);
     const int count=int(packs.size());
     const int selectedCount=int(std::count(selected.begin(),selected.end(),true));
-    const int start=std::clamp(focused-2,0,std::max(0,count-3));
-    text(bold20_,"Optional map packs",244,336,White,350);
-    text(regular18_,std::to_string(selectedCount)+" selected",638,338,Muted,134);
-    for(int i=start;i<count&&i<start+3;++i){
-        const int y=375+(i-start)*64;
-        const SDL_Rect row{244,y,530,58};
-        if(i==focused)quietPanel(row,true);
-        const bool checked=i<int(selected.size())&&selected[i];
-        roundRect({260,y+17,24,24},4,checked?accentColor():PanelBorder);
-        if(checked)checkmark({263,y+20,18,18},config::ghostsMode()?Ink:White);
-        else roundRect({262,y+19,20,20},3,darkColor());
-        text(bold20_,packs[i].name,300,y+2,White,454);
-        const std::string version=i<int(versions.size())?versions[i]:"";
-        text(regular18_,version.empty()?"Available to install":reinstall&&checked?"Reinstall queued / v"+version:"Installed v"+version,300,y+30,version.empty()?Muted:Green,454);
-        touchTarget(row,TouchActionKind::MapPackRow,i);
+    const int start=(std::min(focused,std::max(0,count-1))/4)*4;
+    text(bold20_,"Optional map packs",244,286,White,400);
+    text(regular18_,std::to_string(selectedCount)+" selected",count>4?850:1002,288,Muted,200);
+    if(count>4){
+        text(regular18_,std::to_string(start/4+1)+" / "+std::to_string((count+3)/4),1042,288,Muted,72);
+        for(int direction:{-1,1}){
+            const SDL_Rect arrow{direction<0?1124:1174,282,38,30};quietPanel(arrow);
+            directionIcon({arrow.x+9,arrow.y+5,20,20},direction<0?button::Left:button::Right,LightText);
+            if((direction<0&&start>0)||(direction>0&&start+4<count))touchTarget(arrow,TouchActionKind::MapPackPage,direction);
+        }
     }
-    if(count>3){
-
-        directionIcon({687,574,18,18},button::Up,Muted);
-        directionIcon({733,574,18,18},button::Down,Muted);
-        touchTarget({678,561,36,38},TouchActionKind::Button,int(button::Up));
-        touchTarget({724,561,36,38},TouchActionKind::Button,int(button::Down));
-    }
-    SDL_SetRenderDrawColor(renderer_,43,49,53,255);
-    SDL_RenderDrawLine(renderer_,794,338,794,646);
-    if(count){
-        const int i=std::clamp(focused,0,count-1);
-        const auto& pack=packs[i];
+    std::uint64_t bytes=coreBytes;
+    for(int i=0;i<count;++i){
         const auto version=i<int(versions.size())?versions[i]:std::string{};
-        const auto* release=mapPackRelease(pack,version,reinstall);
-        text(bold28_,pack.name,818,335,White,424);
-        wrapped(regular18_,pack.description,{818,382,424,108},LightText);
-        text(regular18_,release?displayPackageSize(release->compressedBytes)+" package":"Installed version is current",818,503,Muted,424);
-        const SDL_Rect details{818,539,424,38};
-        text(regular18_,"Full description  >",818,545,accentColor(),424);
-        touchTarget(details,TouchActionKind::MapPackDetails,i);
-    }else{
-        text(regular18_,"No optional packs available",244,390,Muted,530);
-        wrapped(regular18_,"Continue to review your Core installation.",{818,382,424,108},LightText);
+        if(i<int(selected.size())&&selected[i])if(const auto* release=mapPackRelease(packs[i],version,reinstall))bytes+=release->compressedBytes;
     }
-    if(!notice.empty())text(regular18_,notice,244,561,Muted,count>3?400:530);
-    const SDL_Rect review{896,594,346,54};
-    primaryAction(review,reinstall?"Review reinstallation":"Review installation",focused==count);
-    touchTarget(review,TouchActionKind::MapPackRow,count);
-    if(count){
-        const SDL_Rect repair{244,598,530,50};
-        quietPanel(repair,focused==count+1);
-        roundRect({260,612,23,23},4,reinstall?accentColor():PanelBorder);
-        if(reinstall)checkmark({263,615,17,17},config::ghostsMode()?Ink:White);
-        else roundRect({262,614,19,19},3,darkColor());
-        text(bold20_,"Reinstall selected packs",300,610,reinstall?accentColor():LightText,450);
-        touchTarget(repair,TouchActionKind::MapPackRow,count+1);
+    for(int i=start;i<count&&i<start+4;++i){
+        const auto& pack=packs[i];const int cell=i-start;
+        const SDL_Rect card{244+(cell%2)*512,318+(cell/2)*136,496,126};
+        const bool checked=i<int(selected.size())&&selected[i];
+        quietPanel(card,i==focused);
+        const SDL_Rect tile{card.x+12,card.y+12,104,102};
+        roundRect(tile,8,checked?(config::ghostsMode()?SDL_Color{36,40,42,255}:SDL_Color{44,31,24,255}):raisedColor());
+        text(regular18_,"DLC",tile.x+52,tile.y+10,checked?accentColor():Muted,92,true);
+        std::string number=pack.id.rfind("pack-",0)==0?pack.id.substr(5):std::to_string(i+1);
+        text(bold38_,number,tile.x+52,tile.y+38,checked?accentColor():LightText,92,true);
+        std::string name=pack.name;const auto colon=name.find(": ");
+        if(colon!=std::string::npos&&colon<24)name=name.substr(colon+2);
+        text(bold20_,name,card.x+136,card.y+11,White,304);
+        const auto version=i<int(versions.size())?versions[i]:std::string{};
+        const auto* release=mapPackRelease(pack,version,reinstall&&checked);
+        text(regular18_,release?displayPackageSize(release->compressedBytes)+(version.empty()?"  /  Full pack":reinstall&&checked?"  /  Reinstall":"  /  Update"):"Installed  /  v"+version,
+             card.x+136,card.y+38,release?Muted:Green,342);
+        // The descriptions come from the live catalog; no preview artwork is needed.
+        const auto preview=mapPackPreviewLines(pack.description);
+        if(preview.second.empty())wrapped(regular18_,preview.first,{card.x+136,card.y+68,342,50},LightText);
+        else{
+            text(regular18_,preview.first,card.x+136,card.y+68,LightText,342);
+            text(regular18_,preview.second,card.x+136,card.y+93,Muted,342);
+        }
+        const SDL_Rect box{card.x+454,card.y+13,27,27};
+        roundRect(box,5,checked?accentColor():PanelBorder);
+        if(checked)checkmark({box.x+5,box.y+5,17,17},config::ghostsMode()?Ink:White);
+        else roundRect({box.x+2,box.y+2,23,23},3,darkColor());
+        touchTarget(card,TouchActionKind::MapPackRow,i);
     }
-    footer({{"A","Select"},{"D-PAD","Navigate"},{"RIGHT","Details"},{"X","Reinstall"},{"B","Back"}});present();
+    if(!count){
+        quietPanel({244,318,1008,262});
+        text(bold28_,"No optional packs available",748,391,White,920,true);
+        text(regular18_,"Continue with Core. New packs appear here when they are released.",748,447,Muted,920,true);
+    }
+    const SDL_Rect summary{244,586,570,60};quietPanel(summary,reinstall);
+    text(bold20_,std::to_string(selectedCount)+" map pack"+(selectedCount==1?"":"s")+" selected  /  "+displayPackageSize(bytes),260,591,White,538);
+    text(regular18_,reinstall?"Reinstall selected packs is ON  /  - to change":"- Reinstall selected packs  /  Unchecked packs are kept",260,620,reinstall?accentColor():Muted,538);
+    if(count)touchTarget(summary,TouchActionKind::MapPackRow,count+1);
+    const SDL_Rect next{828,586,424,60};primaryAction(next,"Continue",focused==count);
+    touchTarget(next,TouchActionKind::MapPackRow,count);
+    if(!notice.empty()&&notice.rfind("Unchecking",0)!=0)text(regular18_,notice,244,650,Muted,1008);
+    footer({{"A","Select"},{"D-PAD","Move"},{"X","Details"},{"Y","All / none"},{"+","Continue"},{"B","Back"}});present();
 }
 
 void Ui::installReview(const GameInstall& active,const std::string& latest,
@@ -1516,22 +1522,54 @@ void Ui::localModManager(const std::vector<LocalModInventoryItem>& mods,
 }
 
 void Ui::workshopHeader(WorkshopTab tab){
-    text(bold38_,"Workshop",244,116,White,500);
-    text(regular18_,tab==WorkshopTab::Plugins?"Apps and plugins for your Wii U.":tab==WorkshopTab::CustomPackages?
-         "Install ZIP packages from your SD card.":tab==WorkshopTab::Mods?"Download and manage mods for "+std::string(gameName(config::activeGame))+".":"Community-made maps for "+std::string(gameName(config::activeGame))+".",244,173,Muted,1008);
-    const SDL_Rect tabs{476,122,776,48};
-    roundRect(tabs,8,PanelBorder);
-    roundRect({tabs.x+1,tabs.y+1,tabs.w-2,tabs.h-2},7,darkColor());
-    const char* labels[]={"Apps/Plugins","Custom Maps","Mods","Custom Packages"};
-    const int widths[]={180,210,140,246};int tabX=tabs.x;
-    for(int i=0;i<4;++i){
-        const SDL_Rect segment{tabX,tabs.y,widths[i],tabs.h};tabX+=widths[i];
-        const bool active=int(tab)==i;
-        if(active)roundRect({segment.x+4,segment.y+4,segment.w-8,segment.h-8},5,raisedColor());
-        text(bold20_,labels[i],segment.x+segment.w/2,segment.y+10,
-             active?accentColor():Muted,segment.w-24,true);
-        touchTarget(segment,TouchActionKind::WorkshopTab,i);
+    text(bold38_,tab==WorkshopTab::CustomPackages?"Install a ZIP":"Workshop",244,118,White,470);
+    if(tab==WorkshopTab::CustomPackages){
+        text(regular18_,"Install custom packages from your SD card.",244,173,Muted,1008);
+        return;
     }
+    text(regular18_,"More ways to play. Browse, install, and keep your collection up to date.",244,173,Muted,1008);
+    const SDL_Rect search{738,128,286,42},zip{1036,128,216,42};
+    quietPanel(search);text(regular18_,workshopQuery_.empty()?"X  Search Workshop":workshopQuery_,search.x+14,search.y+10,Muted,258);
+    touchTarget(search,TouchActionKind::WorkshopSearch,0);
+    quietPanel(zip);text(bold20_,"Y  Install ZIP",zip.x+108,zip.y+9,LightText,196,true);
+    touchTarget(zip,TouchActionKind::WorkshopZip,0);
+    const WorkshopTab tabs[]={WorkshopTab::CustomMaps,WorkshopTab::Mods,WorkshopTab::Plugins};
+    const char* labels[]={"Custom Maps","Mods","Apps/Plugins"};
+    roundRect({244,210,1008,48},8,raisedColor());
+    for(int i=0;i<3;++i){
+        const SDL_Rect segment{244+i*336,210,336,48};const bool active=tab==tabs[i];
+        if(active)roundRect({segment.x+4,214,328,40},5,config::ghostsMode()?SDL_Color{39,43,45,255}:SDL_Color{48,38,31,255});
+        text(bold20_,labels[i],segment.x+168,220,active?accentColor():Muted,312,true);
+        if(active){SDL_SetRenderDrawColor(renderer_,accentColor().r,accentColor().g,accentColor().b,255);SDL_RenderDrawLine(renderer_,segment.x+28,256,segment.x+308,256);}
+        touchTarget(segment,TouchActionKind::WorkshopTab,int(tabs[i]));
+    }
+    const char* filters[]={"All","Installed","Updates"};
+    for(int i=0;i<3;++i){
+        const SDL_Rect chip{244+i*130,275,118,34};const bool active=int(workshopFilter_)==i;
+        if(active)quietPanel(chip,true);
+        text(regular18_,filters[i],chip.x+59,281,active?accentColor():Muted,108,true);
+        touchTarget(chip,TouchActionKind::WorkshopFilter,i);
+    }
+    text(regular18_,"Name  A-Z",1152,282,Muted,100);
+}
+
+void Ui::workshopSearch(const std::string& query,int row,int column){
+    pump();beginTouch("workshop-search");backdrop();header("");navigationRail(2);
+    text(bold38_,"Search Workshop",244,118,White,1008);
+    text(regular18_,"Search names, descriptions, or creators in this category.",244,173,Muted,1008);
+    quietPanel({244,215,1008,54},true);text(regular22_,query.empty()?"Type a search...":query,264,228,query.empty()?Muted:White,966);
+    const auto& keys=workshopKeys();
+    for(int r=0;r<int(keys.size());++r){
+        const int width=r==4?232:88,gap=10,total=int(keys[r].size())*(width+gap)-gap;
+        const int left=244+(1008-total)/2;
+        for(int c=0;c<int(keys[r].size());++c){
+            const SDL_Rect key{left+c*(width+gap),288+r*63,width,51};
+            quietPanel(key,r==row&&c==column);
+            text(bold20_,keys[r][c],key.x+width/2,key.y+13,r==row&&c==column?accentColor():LightText,width-12,true);
+            touchTarget(key,TouchActionKind::SearchKey,r*16+c);
+        }
+    }
+    footer({{"A","Type / choose"},{"D-PAD","Move"},{"X","Delete"},{"+","Done"},{"B","Cancel"}});present();
 }
 
 void Ui::localPackages(const std::string& directory,const std::vector<SdPackageEntry>& entries,
@@ -1564,130 +1602,101 @@ void Ui::localPackages(const std::string& directory,const std::vector<SdPackageE
     if(ready)touchTarget(open,TouchActionKind::PackageEntry,int(std::min(selected,entries.size()-1)));
     if(!notice.empty())text(regular18_,notice,878,620,Muted,364);
     else text(regular18_,"Your source ZIP stays on the SD card.",878,625,Muted,364);
-    footer({{"A","Open / review"},{"UP/DN","Browse"},{"Y/2","Parent folder"},{"X/1","Refresh"},{"B",directory==SdBrowseRoot?"HQ":"Up a folder"}});present();
+    footer({{"A","Open / review"},{"UP/DN","Browse"},{"Y/2","Parent folder"},{"X/1","Refresh"},{"B",directory==SdBrowseRoot?"Workshop":"Up a folder"}});present();
 }
 
 void Ui::workshopContent(WorkshopTab tab,const std::vector<MapPack>& maps,const std::vector<std::string>& installed,
                             std::size_t selected,int scrollOffset,const std::string& notice,bool installReady){
     const bool mods=tab==WorkshopTab::Mods;
-    std::string identity=std::string(mods?"workshop-mods-":"workshop-custom-maps-")+(config::ghostsMode()?"ghosts":"bo2");
+    std::string identity=std::string(mods?"workshop-mods-":"workshop-custom-maps-")+(config::ghostsMode()?"ghosts":"bo2")+workshopQuery_+std::to_string(int(workshopFilter_));
     for(const auto& map:maps)identity+='|'+map.id+'@'+map.full.version;
-    pump();beginTouch(identity);
-    backdrop();header("");navigationRail(2);workshopHeader(tab);
-    if(!notice.empty())text(regular18_,notice,244,205,Muted,1008);
-    if(!maps.empty()){
-        const auto versionFor=[&](std::size_t i){return i<installed.size()?installed[i]:std::string{};};
-        const auto stateFor=[&](std::size_t i){
-            const auto version=versionFor(i);
-            return version.empty()?std::string("Not installed"):
-                compareVersions(version,maps[i].full.version)<0?std::string("Update available"):
-                compareVersions(version,maps[i].full.version)>0?std::string("Newer version installed"):std::string("Installed");
-        };
-        const SDL_Rect clip{244,234,574,408};SDL_RenderSetClipRect(renderer_,&clip);
-        for(std::size_t i=0;i<maps.size();++i){
-            const SDL_Rect row{244,234+int(i)*142-scrollOffset,574,126};
-            if(row.y+row.h<clip.y||row.y>clip.y+clip.h)continue;
-            quietPanel(row,i==selected);touchTarget(row,TouchActionKind::CustomMapRow,int(i),&clip);
-            roundRect({row.x+18,row.y+23,72,72},10,raisedColor());
-            auto* icon=navigationIcons_[2];const auto accent=accentColor();SDL_SetTextureColorMod(icon,accent.r,accent.g,accent.b);
-            const SDL_Rect symbol{row.x+34,row.y+39,40,40};SDL_RenderCopy(renderer_,icon,nullptr,&symbol);
-            text(bold20_,maps[i].name,row.x+112,row.y+14,White,440);
-            text(regular18_,"Version "+maps[i].full.version,row.x+112,row.y+46,Muted,440);
-            const auto state=stateFor(i);const auto color=state=="Installed"?Green:state=="Update available"?accentColor():Muted;
-            text(regular18_,state,row.x+112,row.y+82,color,440);
-        }
-        SDL_RenderSetClipRect(renderer_,nullptr);
-        scrollBar(clip,scrollOffset,std::max(0,int(maps.size())*142-16-408));
-        SDL_SetRenderDrawColor(renderer_,43,49,53,255);SDL_RenderDrawLine(renderer_,848,239,848,643);
-        const auto index=std::min(selected,maps.size()-1);const auto& map=maps[index];const auto version=versionFor(index);
-        const auto* release=mapPackRelease(map,version,version==map.full.version);
-        const std::string action=version==map.full.version?(mods?"Reinstall mod":"Reinstall map"):version.empty()?(mods?"Install mod":"Install map"):(mods?"Update mod":"Update map");
-        text(bold28_,map.name,878,238,White,364);
-        wrapped(regular18_,map.description,{878,288,364,126},LightText);
-        text(regular18_,"Latest",878,436,Muted,130);text(regular18_,map.full.version,1016,436,LightText,226);
-        text(regular18_,"Installed",878,473,Muted,130);text(regular18_,version.empty()?"None":version,1016,473,LightText,226);
-        const auto bytes=release?release->compressedBytes:map.full.compressedBytes;
-        text(regular18_,"Download: "+std::to_string((bytes+1048575)/1048576)+" MiB",878,512,Muted,364);
-        const SDL_Rect install{878,558,364,54};primaryAction(install,action,true,installReady&&release);
-        if(installReady&&release)touchTarget(install,TouchActionKind::CustomMapAction,int(index));
-        text(regular18_,installReady?(mods?"ZIP folders choose SD / game storage":"Verified install to USB / internal storage"):"Check Install / Update before installing",878,625,Muted,364);
-        footer({{"A","Review / install"},{"UP/DN","Navigate"},{"DPAD-LR","Switch tab"},{"X/1","Refresh"},{"B","HQ"}});present();return;
+    pump();beginTouch(identity);backdrop();header("");navigationRail(2);workshopHeader(tab);
+    const auto visible=workshopMaps(maps,installed,workshopQuery_,workshopFilter_);
+    const auto versionFor=[&](auto i){return i<installed.size()?installed[i]:std::string{};};
+    const SDL_Rect clip{244,324,590,318};SDL_RenderSetClipRect(renderer_,&clip);
+    for(std::size_t n=0;n<visible.size();++n){
+        const auto i=visible[n];const SDL_Rect row{244,324+int(n)*74-scrollOffset,590,64};
+        if(row.y+row.h<=clip.y||row.y>=clip.y+clip.h)continue;
+        quietPanel(row,i==selected);touchTarget(row,TouchActionKind::CustomMapRow,int(i),&clip);
+        roundRect({row.x+10,row.y+10,44,44},7,raisedColor());
+        auto* icon=navigationIcons_[mods?3:2];const auto tint=i==selected?accentColor():Muted;
+        SDL_SetTextureColorMod(icon,tint.r,tint.g,tint.b);const SDL_Rect symbol{row.x+20,row.y+20,24,24};SDL_RenderCopy(renderer_,icon,nullptr,&symbol);
+        text(bold20_,maps[i].name,row.x+68,row.y+7,White,500);
+        const auto v=versionFor(i);const bool update=!v.empty()&&compareVersions(v,maps[i].full.version)<0;
+        const auto state=v.empty()?"Not installed":update?"Update available":"Installed";
+        text(regular18_,std::string(state)+"  /  v"+maps[i].full.version,row.x+68,row.y+35,v.empty()?Muted:update?accentColor():Green,500);
     }
-    quietPanel({244,234,1008,408});
-    roundRect({708,292,80,80},14,raisedColor());
-    auto* icon=navigationIcons_[2];const auto accent=accentColor();
-    SDL_SetTextureColorMod(icon,accent.r,accent.g,accent.b);
-    const SDL_Rect symbol{728,312,40,40};SDL_RenderCopy(renderer_,icon,nullptr,&symbol);
-    text(bold28_,mods?"No mods available yet":"No custom maps available yet",748,404,White,900,true);
-    text(regular22_,"Check back for community releases.",748,455,LightText,900,true);
-    text(regular18_,mods?"Installed mods can be managed from Mod Manager.":"Use Apps/Plugins to manage your Wii U apps and plugins.",748,512,Muted,900,true);
-    suppressedTouchButtons_|=button::A;
-    footer({{"DPAD-LR","Switch tab"},{"X/1","Refresh"},{"B","HQ"}});present();
+    SDL_RenderSetClipRect(renderer_,nullptr);scrollBar(clip,scrollOffset,std::max(0,int(visible.size())*74-10-318));
+    quietPanel({856,324,396,322});
+    if(visible.empty()){
+        text(bold28_,maps.empty()?"Coming soon":"No matches",264,362,White,550);
+        wrapped(regular18_,maps.empty()?"New community releases will appear here.":"Try another search or choose All to see the full catalog.",{264,412,540,100},Muted);
+        text(bold20_,"Build your collection",878,346,White,352);
+        wrapped(regular18_,"Browse the other categories, or use Install ZIP to load a package from your SD card.",{878,393,352,170},LightText);
+        suppressedTouchButtons_|=button::A;
+    }else{
+        const auto i=workshopMove(visible,selected,0);const auto& map=maps[i];const auto version=versionFor(i);
+        const auto* release=mapPackRelease(map,version,version==map.full.version);
+        const std::string action=version==map.full.version?"Reinstall":version.empty()?"Install":"Update";
+        text(bold28_,map.name,878,344,White,352);
+        wrapped(regular18_,map.description,{878,389,352,117},LightText);
+        text(regular18_,"Latest  "+map.full.version+"  /  Installed  "+(version.empty()?"None":version),878,520,Muted,352);
+        text(regular18_,release?displayPackageSize(release->compressedBytes)+"  /  Verified download":"Newer version installed",878,553,LightText,352);
+        const SDL_Rect install{878,591,352,43};primaryAction(install,action+(mods?" mod":" map"),true,installReady&&release);
+        if(installReady&&release)touchTarget(install,TouchActionKind::CustomMapAction,int(i));
+    }
+    if(!notice.empty())text(regular18_,notice,244,642,Muted,1008);
+    footer({{"A","Open"},{"D-PAD","Browse"},{"L","Filter"},{"X","Search"},{"Y","Install ZIP"},{"-","Refresh"},{"B","HQ"}});present();
 }
 
-void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,
-                       const std::vector<PluginInstallStatus>& statuses,
-                       const std::vector<bool>& checked,
-                       std::size_t selected,int scrollOffset,
+void Ui::pluginCatalog(const std::vector<WorkshopPlugin>& plugins,const std::vector<PluginInstallStatus>& statuses,
+                       const std::vector<bool>& checked,std::size_t selected,int scrollOffset,
                        const std::string& catalogNotice,const std::vector<bool>& releaseReady){
-    std::string touchIdentity="plugin-catalog";
-    for(const auto& plugin:plugins)touchIdentity+='|'+plugin.key;
-    pump();beginTouch(touchIdentity);backdrop();header("");navigationRail(2);
-    workshopHeader(WorkshopTab::Plugins);
-    if(!catalogNotice.empty())text(regular18_,catalogNotice,244,205,Muted,1008);
-    const SDL_Rect clip{244,234,574,408};SDL_RenderSetClipRect(renderer_,&clip);
+    std::string identity="plugin-catalog|"+workshopQuery_+std::to_string(int(workshopFilter_));
+    for(const auto& plugin:plugins)identity+='|'+plugin.key;
+    pump();beginTouch(identity);backdrop();header("");navigationRail(2);workshopHeader(WorkshopTab::Plugins);
+    const auto visible=workshopPlugins(plugins,statuses,checked,releaseReady,workshopQuery_,workshopFilter_);
     const auto stateFor=[&](std::size_t i){
         std::pair<std::string,SDL_Color> state{"Open to check",Muted};
         if(i>=statuses.size()||i>=checked.size()||!checked[i])return state;
-        const auto& status=statuses[i];
-        state={"Not installed",Muted};
+        const auto& status=statuses[i];state={"Not installed",Muted};
         if(status.presence==PluginPresence::Managed){
-            const bool updateKnown=i<releaseReady.size()&&releaseReady[i]&&status.updateAvailable;
-            state={updateKnown?"Update available":"Installed",updateKnown?accentColor():Green};
+            const bool update=i<releaseReady.size()&&releaseReady[i]&&status.updateAvailable;
+            state={update?"Update available":"Installed",update?accentColor():Green};
         }else if(status.presence==PluginPresence::Unmanaged)state={"Manual install",accentColor()};
         else if(status.presence==PluginPresence::Damaged)state={status.repairable?"Repair needed":"Manual recovery",Red};
         return state;
     };
-    for(std::size_t i=0;i<plugins.size();++i){
-        const SDL_Rect row{244,234+int(i)*142-scrollOffset,574,126};
-        if(row.y+row.h<clip.y||row.y>clip.y+clip.h)continue;
-        quietPanel(row,i==selected);
-        touchTarget(row,TouchActionKind::PluginRow,int(i),&clip);
-        const SDL_Rect art{row.x+14,row.y+20,80,80};
-        SDL_RenderCopy(renderer_,pluginArtwork(plugins[i]),nullptr,&art);
-        text(bold20_,plugins[i].name,row.x+112,row.y+14,White,440);
-        text(regular18_,"by "+plugins[i].creator,row.x+112,row.y+46,Muted,440);
+    const SDL_Rect clip{244,324,590,318};SDL_RenderSetClipRect(renderer_,&clip);
+    for(std::size_t n=0;n<visible.size();++n){
+        const auto i=visible[n];const SDL_Rect row{244,324+int(n)*74-scrollOffset,590,64};
+        if(row.y+row.h<=clip.y||row.y>=clip.y+clip.h)continue;
+        quietPanel(row,i==selected);touchTarget(row,TouchActionKind::PluginRow,int(i),&clip);
+        const SDL_Rect art{row.x+10,row.y+10,44,44};SDL_RenderCopy(renderer_,pluginArtwork(plugins[i]),nullptr,&art);
+        text(bold20_,plugins[i].name,row.x+68,row.y+7,White,500);
         const auto state=stateFor(i);
-        if(state.second.g==Green.g)checkmark({row.x+112,row.y+88,16,16},Green);
-        text(regular18_,state.first,row.x+112+(state.second.g==Green.g?26:0),row.y+82,state.second,414);
+        text(regular18_,state.first+"  /  "+plugins[i].creator,row.x+68,row.y+35,state.second,500);
     }
     SDL_RenderSetClipRect(renderer_,nullptr);
-    pluginCatalogMaximumScroll_=std::max(0,int(plugins.size())*142-16-408);
-    scrollBar(clip,scrollOffset,pluginCatalogMaximumScroll_);
-    SDL_SetRenderDrawColor(renderer_,43,49,53,255);SDL_RenderDrawLine(renderer_,848,239,848,643);
-    if(plugins.empty()){
-        wrapped(regular22_,"No apps or plugins are available. Try refreshing the Workshop.",{244,274,574,144},LightText);
+    pluginCatalogMaximumScroll_=std::max(0,int(visible.size())*74-10-318);scrollBar(clip,scrollOffset,pluginCatalogMaximumScroll_);
+    quietPanel({856,324,396,322});
+    if(visible.empty()){
+        text(bold28_,"No matches",264,362,White,550);
+        wrapped(regular18_,"Try another search, choose All, or refresh the Workshop.",{264,412,540,100},Muted);
+        text(bold20_,"Apps and plugins",878,346,White,352);
+        wrapped(regular18_,"Manage Wii U apps, Aroma plugins, and their automatic updates here.",{878,393,352,170},LightText);
+        suppressedTouchButtons_|=button::A;
     }else{
-        const std::size_t i=std::min(selected,plugins.size()-1);
-        const auto& plugin=plugins[i];
-        text(bold28_,plugin.name,878,238,White,364);
-        wrapped(regular18_,plugin.description,{878,288,364,126},LightText);
-        const auto state=stateFor(i);
-        text(regular18_,"Status",878,436,Muted,130);
-        text(regular18_,state.first,1016,436,state.second,226);
-        if(i<statuses.size()&&!statuses[i].installedVersion.empty()){
-            text(regular18_,"Installed",878,473,Muted,130);
-            text(regular18_,statuses[i].installedVersion,1016,473,LightText,226);
-        }
-        if(i<statuses.size()&&i<checked.size()&&checked[i]&&statuses[i].presence==PluginPresence::Managed&&
-           (i>=releaseReady.size()||!releaseReady[i]))
-            text(regular18_,"Latest release check unavailable",878,512,Muted,364);
-        const SDL_Rect open{878,558,364,54};
-        primaryAction(open,plugin.appBundle?"Manage app":"Manage plugin",!navigationFocused_);
+        const auto i=workshopMove(visible,selected,0);const auto& plugin=plugins[i];
+        text(bold28_,plugin.name,878,344,White,352);
+        wrapped(regular18_,plugin.description,{878,389,352,117},LightText);
+        text(regular18_,"by "+plugin.creator,878,520,Muted,352);
+        const auto state=stateFor(i);text(regular18_,state.first,878,553,state.second,352);
+        const SDL_Rect open{878,591,352,43};primaryAction(open,plugin.appBundle?"Manage app":"Manage plugin",true);
         touchTarget(open,TouchActionKind::PluginRow,int(i));
-        text(regular18_,"Review releases and auto-update settings",878,625,Muted,364);
     }
-    footer({{"A","Open item"},{"UP/DN","Navigate"},{"DPAD-LR","Switch tab"},{"X/1","Refresh"},{"B","HQ"}});present();
+    if(!catalogNotice.empty())text(regular18_,catalogNotice,244,642,Muted,1008);
+    footer({{"A","Open item"},{"D-PAD","Browse"},{"L","Filter"},{"X","Search"},{"Y","Install ZIP"},{"-","Refresh"},{"B","HQ"}});present();
 }
 
 void Ui::pluginDetails(const WorkshopPlugin& plugin,const PluginRelease* release,

@@ -14,7 +14,7 @@
 
 ---
 
-HQ finds your supported game and official update, detects its region, language, and internal/USB storage location, and offers the right Unbound files. v1.5 brings dedicated Workshop tabs for **Apps/Plugins, Custom Maps, Mods and Custom Packages**, simpler update confirmations, and support ZIPs with Wii U crash logs.
+HQ finds your supported game and official update, detects its region, language, and internal/USB storage location, and offers the right Unbound files. v1.5 brings a searchable Workshop for **Apps/Plugins, Custom Maps and Mods**, a separate **Install ZIP** action, simpler update confirmations, and support ZIPs with Wii U crash logs.
 
 <div align="center">
 
@@ -39,7 +39,9 @@ HQ finds your supported game and official update, detects its region, language, 
 - Update HQ, install Core and optional map packs, and launch a supported installed or disc copy of the selected game.
 - Download the next queued package while the current Core or map pack installs, when SD space allows.
 - Show available **Core and installed map-pack updates in one Update all prompt**, with sizes and estimated download/install times. The initial install picker stays available for setting things up.
-- Install and manage **Apps/Plugins, Custom Maps, Mods and Custom Packages** from Workshop.
+- Browse **Apps/Plugins, Custom Maps and Mods** in Workshop, with search, installed/update filters and a separate **Install ZIP** action.
+- Use the clear map-pack grid to choose optional DLC, review download sizes and reinstall selected packs.
+- Automatically install available translations for the chosen game-language folder, after Core and the main map packs finish. Only translations for installed content are downloaded; later additions are picked up automatically.
 - Offer the optional **Supply Run** minigame during downloads and installs, including SD installs. Turn it off for a centered progress bar and extra details.
 - Export HQ reports and available Wii U crash/DSI logs together as one ZIP.
 
@@ -79,20 +81,19 @@ Do not power off, remove the SD card, disconnect USB storage, or exit HQ while i
 
 ## Workshop
 
-Workshop now has four tabs:
+Workshop has three categories, with search and **All / Installed / Updates** filters:
 
 | Tab | What you can do |
 | --- | --- |
 | **Apps/Plugins** | Install, repair and manage Wii U apps, Aroma plugins and their update preferences. Large bundles use verified parallel unpacking with activation and verification progress. |
 | **Custom Maps** | Browse and install community maps for the selected game. |
 | **Mods** | Install, update or reinstall mods for the selected game. |
-| **Custom Packages** | Browse your SD folders and choose a ZIP to install yourself. |
 
-Press **X** (**1** on Wii Remote) to refresh listings. Custom Map and Mod entries appear as releases are added. HQ checks package integrity before installing.
+Press **X** (**1** on Wii Remote) to search, **L** to cycle filters, **−** to refresh, and **Y** (**2** on Wii Remote) for **Install ZIP**. Use left/right to change category. Custom Map and Mod entries appear as releases are added. HQ checks package integrity before installing.
 
 ### Custom Packages
 
-Place a ZIP anywhere on the SD card, then browse to it in **Workshop â†’ Custom Packages**. Optional starting folders are `sd:/unbound/packages/` for BO2 and `sd:/unbound-ghosts/packages/` for Ghosts.
+Place a ZIP anywhere on the SD card, then choose **Workshop → Install ZIP** and browse to it. Optional starting folders are `sd:/unbound/packages/` for BO2 and `sd:/unbound-ghosts/packages/` for Ghosts.
 
 A package can contain either or both of these folders directly inside its ZIP:
 

@@ -19,7 +19,7 @@ inline constexpr const char* AppVersion = "1.5";
 #endif
 // Monotonic integer used only by the HQ self-updater. Increment it for every
 // published WUHB, even when the display version is a beta or hotfix label.
-inline constexpr unsigned long long AppReleaseRevision = 70;
+inline constexpr unsigned long long AppReleaseRevision = 71;
 
 inline constexpr const char* ReleasesUrl =
     "https://downloads.unc-bo2.fun/release-manifest.txt";
@@ -124,6 +124,8 @@ inline const char* gameSdModsDisplayPath() {
 
 #undef UNBOUND_HQ_SD_ROOT
 #undef UNBOUND_HQ_WUHB_NAME
+
+inline const char* gameLanguageCatalogUrl(){return ghostsMode()?"https://raw.githubusercontent.com/Unbound-Project/Unbound-LangPacks/main/ghosts/languages.txt":"https://raw.githubusercontent.com/Unbound-Project/Unbound-LangPacks/main/bo2/languages.txt";}
 
 // The core installer writes this only after every archive entry succeeds.
 inline constexpr const char* VersionRelativePath = "content/update.txt";

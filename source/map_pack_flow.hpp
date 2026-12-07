@@ -73,7 +73,7 @@ unsigned installedMapUpdateCount(Ui& ui,const GameInstall& install){
     return count;
 }
 
-bool chooseMapPacks(Ui& ui,const GameInstall& install,std::vector<MapJob>& jobs,bool reinstallSelected=false){
+bool chooseMapPacks(Ui& ui,const GameInstall& install,std::vector<MapJob>& jobs,bool reinstallSelected=false,std::uint64_t coreBytes=0,int* requestedSection=nullptr){
     TouchBoundary boundary(ui);jobs.clear();std::string error;
     if(!readMapPending(install,jobs,error)){waitModal(ui,"Map installation needs attention",error,true);return false;}
     if(!jobs.empty())return confirmAction(ui,"Resume map installation?",
@@ -97,20 +97,27 @@ bool chooseMapPacks(Ui& ui,const GameInstall& install,std::vector<MapJob>& jobs,
     }
     int focused=0;bool redraw=true,reinstall=reinstallSelected;NavigationRepeat repeat;
     while(WHBProcIsRunning()){
-        if(redraw){ui.mapPacks(packs,selected,versions,focused,install,warning.empty()?"Unchecking a pack keeps its files and pauses future updates.":warning,reinstall);redraw=false;}
+        if(redraw){ui.mapPacks(packs,selected,versions,focused,install,warning.empty()?"Unchecking a pack keeps its files and pauses future updates.":warning,reinstall,coreBytes);redraw=false;}
         std::optional<TouchAction> touch;const auto input=readUiInput(ui,&touch);
         auto b=input.buttons|repeat.update(input.buttons,input.held,SDL_GetTicks());
+        if(touch&&touch->kind==TouchActionKind::Sidebar){if(requestedSection)*requestedSection=touch->value;return false;}
+        if(touch&&touch->kind==TouchActionKind::MapPackPage){
+            const int page=std::min(focused,std::max(0,int(packs.size())-1))/4;
+            focused=std::clamp((page+touch->value)*4,0,std::max(0,int(packs.size())-1));redraw=true;continue;
+        }
         if(touch&&touch->kind==TouchActionKind::MapPackRow){focused=touch->value;b|=button::A;redraw=true;}
-        if((b&button::Right)||(touch&&touch->kind==TouchActionKind::MapPackDetails)){
+        if((b&button::X)||(touch&&touch->kind==TouchActionKind::MapPackDetails)){
             const int details=touch&&touch->kind==TouchActionKind::MapPackDetails?touch->value:focused;
             if(details>=0&&details<int(packs.size()))waitModal(ui,packs[details].name,packs[details].description);
             redraw=true;continue;
         }
-        if(b&(button::B|button::Plus))return false;
-        if(b&button::X){reinstall=!reinstall;redraw=true;}
-        const int focusCount=int(packs.size())+(packs.empty()?1:2);
-        if(b&button::Up){focused=(focused+focusCount-1)%focusCount;redraw=true;}
-        if(b&button::Down){focused=(focused+1)%focusCount;redraw=true;}
+        if(b&button::B)return false;
+        if(b&button::Minus){reinstall=!reinstall;redraw=true;}
+        if(b&button::Y){const bool all=std::all_of(selected.begin(),selected.end(),[](bool value){return value;});std::fill(selected.begin(),selected.end(),!all);redraw=true;}
+        const int dx=(b&button::Right)?1:(b&button::Left)?-1:0;
+        const int dy=(b&button::Down)?1:(b&button::Up)?-1:0;
+        if(dx||dy){focused=mapGridFocus(std::min(focused,int(packs.size())),int(packs.size()),dx,dy);redraw=true;}
+        if(b&button::Plus){focused=int(packs.size());b|=button::A;}
         if(b&button::A){
             if(focused<int(packs.size())){selected[focused]=!selected[focused];redraw=true;}
             else if(focused==int(packs.size())+1){reinstall=!reinstall;redraw=true;}
@@ -189,7 +196,7 @@ bool installMapJobs(Ui& ui,const GameInstall& install,const std::vector<MapJob>&
             mapRepairPending=true;armed=true;return true;
         };
         const auto progress=[&](const std::string& stage,const std::string& detail,int percent){overlappingInstallProgress(ui,stage+": "+job.name,detail,percent);};
-        if(!installMapArchive(archive,install,job.id,r.version,error,progress,beforeMutation))return false;
+        if(!installMapArchive(archive,install,job.id,r.version,error,progress,beforeMutation,r.sha256))return false;
         if(!writeTextFileAtomic(mapPendingPath(),"",error))return false;
         mapRepairPending=false;
         if(archive==cached)std::remove(archive.c_str());

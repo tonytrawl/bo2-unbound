@@ -1,4 +1,6 @@
 #include "map_packs.hpp"
+#include "language_packs.hpp"
+#include "workshop_browse.hpp"
 #include "workshop_bundle.hpp"
 #include "config.hpp"
 #include "sd_package.hpp"
@@ -200,7 +202,46 @@ bool confirmAction(Ui& ui,const std::string& title,const std::string& body,const
     return false;
 }
 
-int pluginCatalogMaximumScroll(std::size_t count){return std::max(0,int(count)*142-16-408);}
+int pluginCatalogMaximumScroll(std::size_t count){return std::max(0,int(count)*Ui::PluginCatalogRowHeight-10-318);}
+void workshopKeepVisible(const std::vector<std::size_t>& visible,std::size_t selected,int& scroll){
+    const auto found=std::find(visible.begin(),visible.end(),selected);
+    const int position=found==visible.end()?0:int(found-visible.begin());
+    scroll=std::clamp(scroll,0,pluginCatalogMaximumScroll(visible.size()));
+    const int top=Ui::PluginCatalogListTop+position*Ui::PluginCatalogRowHeight-scroll;
+    if(top<324)scroll=std::max(0,scroll+top-324);
+    if(top>578)scroll=std::min(pluginCatalogMaximumScroll(visible.size()),scroll+top-578);
+}
+std::string searchWorkshop(Ui& ui,const std::string& original){
+    TouchBoundary boundary(ui);std::string query=original;int row=0,column=0;bool redraw=true;NavigationRepeat repeat;
+    const auto& keys=workshopKeys();
+    while(WHBProcIsRunning()){
+        if(redraw){ui.workshopSearch(query,row,column);redraw=false;}
+        std::optional<TouchAction> touch;const auto input=readUiInput(ui,&touch);
+        auto b=input.buttons|repeat.update(input.buttons,input.held,SDL_GetTicks());
+        if(b&button::B)return original;
+        if(b&button::Plus)return trim(query);
+        if(b&button::Up){row=std::max(0,row-1);redraw=true;}
+        if(b&button::Down){row=std::min(int(keys.size())-1,row+1);redraw=true;}
+        column=std::min(column,int(keys[row].size())-1);
+        if(b&button::Left){column=std::max(0,column-1);redraw=true;}
+        if(b&button::Right){column=std::min(int(keys[row].size())-1,column+1);redraw=true;}
+        if(touch&&touch->kind==TouchActionKind::SearchKey){
+            const int r=touch->value/16,c=touch->value%16;
+            if(r>=0&&r<int(keys.size())&&c>=0&&c<int(keys[r].size())){row=r;column=c;b|=button::A;}
+        }
+        if(b&button::X){if(!query.empty())query.pop_back();redraw=true;}
+        if(b&button::A){
+            const auto& key=keys[row][column];
+            if(key=="DONE")return trim(query);
+            if(key=="DELETE"){if(!query.empty())query.pop_back();}
+            else if(key=="CLEAR")query.clear();
+            else if(query.size()<64)query+=key=="SPACE"?" ":key;
+            redraw=true;
+        }
+        waitFrame(ui);
+    }
+    return original;
+}
 int localModsMaximumScroll(std::size_t count){return std::max(0,int(count)*82-390);}
 
 bool placeholderServer(){const std::string url=config::gameReleasesUrl();return url.find("example.com")!=std::string::npos||url.find("YOUR_GITHUB_NAME")!=std::string::npos;}
@@ -1012,6 +1053,7 @@ bool installCorePlan(Ui& ui,GameInstall& install,const std::vector<const Release
 }
 
 #include "map_pack_flow.hpp"
+#include "language_pack_flow.hpp"
 #include "custom_map_flow.hpp"
 
 enum class InstallMenuResult { Back, Exit, Completed };
@@ -1305,10 +1347,15 @@ InstallMenuResult runInstallMenu(Ui& ui,GameInstall& install,GameInstall& automa
                     waitModal(ui,"No install path","The release feed has no complete compatible package path for this destination. No game files were changed.",true);continue;
                 }
                 std::vector<MapJob> mapJobs;
-                if(!chooseMapPacks(ui,install,mapJobs,mapsOnlyRequested))continue;
+                std::uint64_t coreBytes=0;for(const auto* package:plan)coreBytes+=package->compressedBytes;
+                if(!chooseMapPacks(ui,install,mapJobs,mapsOnlyRequested,coreBytes,requestedSection)){if(requestedSection&&*requestedSection>=0)return InstallMenuResult::Back;continue;}
+                if(!mapJobs.empty()&&languageManagedId(mapJobs.front().id)){plan.clear();fullReplay=false;}
                 if(plan.empty()&&!resuming&&mapJobs.empty()){
                     std::string migrationError;
                     if(!finishContentMigration(ui,install,migrationError)){waitModal(ui,"Plugin needs attention",migrationError,true);continue;}
+                    std::string languageNotice;
+                    if(!syncLanguagePacks(ui,install,{},languageNotice)){waitModal(ui,"Language installation paused",languageNotice,true);continue;}
+                    if(!languageNotice.empty())languagePackageStatus=languageNotice;
                     waitModal(ui,"Everything is up to date",mapsOnlyRequested?"Your selected map packs are current. Core was left unchanged.":"Core and your selected map packs are current. Press A to return to HQ.");
                     return InstallMenuResult::Completed;
                 }
@@ -1346,6 +1393,11 @@ InstallMenuResult runInstallMenu(Ui& ui,GameInstall& install,GameInstall& automa
                     if(!installMapJobs(ui,install,mapJobs,installError)){
                         waitModal(ui,"Map installation paused",installError+"\n\nCore is installed. Reopen Install / Update to retry the unfinished map package. Completed packs are kept.",true);continue;
                     }
+                    std::string languageNotice;
+                    if(!syncLanguagePacks(ui,install,changedContentIds(mapJobs,!plan.empty()||resuming),languageNotice)){
+                        waitModal(ui,"Language installation paused",languageNotice,true);continue;
+                    }
+                    if(!languageNotice.empty())languagePackageStatus=languageNotice;
                     notice="Core "+install.modVersion+" and your selected map packs are ready.\nDestination: "+
                         std::string(deviceName(install.update.device))+" / "+install.languageFolder+".";
                     const auto elapsedSeconds=(SDL_GetTicks()-operationStarted)/1000;
@@ -1757,12 +1809,18 @@ int main(){
         }else if(behind&&plan.empty())waitModal(ui,"Update path unavailable","No safe package path connects "+install.modVersion+" to "+latest+". Install the latest full release or report the release feed.",true);
     }
     std::vector<PluginRuntime> pluginRuntimes;
-    TouchScroll newsTouchScroll;
+    TouchScroll newsTouchScroll,workshopSwipe;
     NetworkFeed networkFeed;
     GlobeMotion globeMotion;
     std::uint32_t globeFrame=0;
     Screen screen=Screen::Home;int detailAction=0,catalogScroll=0,detailScroll=0,newsScroll=0,newsScrollTarget=0,localScroll=0;
-    WorkshopTab workshopTab=WorkshopTab::Plugins;
+    WorkshopTab workshopTab=WorkshopTab::CustomMaps,zipReturnTab=WorkshopTab::CustomMaps;
+    WorkshopFilter workshopFilter=WorkshopFilter::All;std::string workshopQuery;
+    const auto pluginVisible=[&](){
+        std::vector<WorkshopPlugin> plugins;std::vector<PluginInstallStatus> statuses;std::vector<bool> checked,ready;
+        for(const auto& runtime:pluginRuntimes){plugins.push_back(runtime.plugin);statuses.push_back(runtime.status);checked.push_back(runtime.checked);ready.push_back(runtime.releaseReady);}
+        return workshopPlugins(plugins,statuses,checked,ready,workshopQuery,workshopFilter);
+    };
     DashboardNavigation dashboard;
     int pendingSection=-1;
     int catalogScrollTarget=0,detailScrollTarget=0,localScrollTarget=0,localDetailsScroll=0,localDetailsScrollTarget=0;
@@ -1790,6 +1848,7 @@ int main(){
         context.releaseCheckStatus=updateStatus;
         context.lastError=lastSessionError;
         context.sessionWarning=startupNotices;
+        appendWarning(context.sessionWarning,languagePackageStatus);
         context.coreRecoveryStatus=unfinishedSummary();
         context.inheritedRepairStatus=inheritedRepairGate.blocked()?inheritedRepairGate.detail():std::string{};
         context.pluginRestartRequired=pluginRestartRequired;
@@ -1888,12 +1947,20 @@ int main(){
         availableMapUpdates=contentUpdatesAllowed?installedMapUpdateCount(ui,install):0;
         dashboard.returnToMenu(result==InstallMenuResult::Completed?0:1);
     }
+    const auto checkAutomaticLanguages=[&](){
+        if(!contentUpdatesAllowed||repairNeeded()||installPreferences.languageInstallPending||!selectedInstallPlan(releases,install,false).empty()||availableMapUpdates)return;
+        std::string message;
+        if(!syncLanguagePacks(ui,install,{},message)&&!message.empty())waitModal(ui,"Language installation paused",message,true);
+        else if(!message.empty())appendWarning(startupNotices,message);
+    };
+    if(!exitRequested)checkAutomaticLanguages();
     const auto switchGame=[&](Game game){
         if(game==config::activeGame)return;
         networkFeed.setGame(game);
         ui.invalidateTouch();
         config::activeGame=game;
         startupNotices.clear();
+        languagePackageStatus.clear();
         startupNeedsAttention=false;
         lastSessionError.clear();
         localMods.clear();
@@ -1910,6 +1977,7 @@ int main(){
             availableMapUpdates=contentUpdatesAllowed?installedMapUpdateCount(ui,install):0;
             dashboard.returnToMenu(result==InstallMenuResult::Completed?0:1);
         }
+        if(!exitRequested)checkAutomaticLanguages();
         redraw=true;
     };
     while(WHBProcIsRunning()&&!launchRequested&&!exitRequested){
@@ -1943,9 +2011,16 @@ int main(){
                 localSelected=static_cast<std::size_t>(touch->value);
                 localDetailsScroll=0;localDetailsScrollTarget=0;redraw=true;
             }else if(screen==Screen::Catalog&&touch->kind==TouchActionKind::WorkshopTab&&
-                     touch->value>=0&&touch->value<=int(WorkshopTab::CustomPackages)&&!(b&(button::B|button::L))){
+                     touch->value>=0&&touch->value<int(WorkshopTab::CustomPackages)&&!(b&button::B)){
                 workshopTab=static_cast<WorkshopTab>(touch->value);
                 b=0;redraw=true;
+            }else if(screen==Screen::Catalog&&touch->kind==TouchActionKind::WorkshopSearch){
+                b=button::X;
+            }else if(screen==Screen::Catalog&&touch->kind==TouchActionKind::WorkshopZip){
+                b=button::Y;
+            }else if(screen==Screen::Catalog&&touch->kind==TouchActionKind::WorkshopFilter&&touch->value>=0&&touch->value<3){
+                workshopFilter=static_cast<WorkshopFilter>(touch->value);b=0;catalogScroll=catalogScrollTarget=0;
+                sessionCustomMaps.scroll=sessionCustomMaps.scrollTarget=sessionMods.scroll=sessionMods.scrollTarget=0;redraw=true;
             }else if(screen==Screen::Catalog&&isWorkshopContentTab(workshopTab)&&
                      touch->kind==TouchActionKind::CustomMapRow&&touch->value>=0&&
                      static_cast<std::size_t>(touch->value)<workshopContentCatalog(workshopTab).items.size()){
@@ -1962,6 +2037,18 @@ int main(){
                 detailAction=touch->value;b=button::A;redraw=true;
             }
         }
+        if(screen==Screen::Catalog&&workshopTab!=WorkshopTab::CustomPackages){
+            auto visible=isWorkshopContentTab(workshopTab)?workshopMaps(workshopContentCatalog(workshopTab).items,workshopContentCatalog(workshopTab).versions,workshopQuery,workshopFilter):pluginVisible();
+            int& scroll=isWorkshopContentTab(workshopTab)?workshopContentCatalog(workshopTab).scroll:catalogScroll;
+            int& target=isWorkshopContentTab(workshopTab)?workshopContentCatalog(workshopTab).scrollTarget:catalogScrollTarget;
+            auto& current=isWorkshopContentTab(workshopTab)?workshopContentCatalog(workshopTab).selected:selected;
+            if(input.buttons||input.held)workshopSwipe.reset();
+            else if(workshopSwipe.update(input.touch,SDL_GetTicks(),pluginCatalogMaximumScroll(visible.size()),scroll,{244,324,590,318})){
+                target=scroll;
+                if(!visible.empty())current=visible[std::min((std::size_t(scroll)+Ui::PluginCatalogRowHeight-1)/Ui::PluginCatalogRowHeight,visible.size()-1)];
+                ui.cancelTouchGesture();redraw=true;
+            }
+        }else workshopSwipe.reset();
         if(screen==Screen::Home){
             if(dashboard.move(b,config::ghostsMode()?1:0))redraw=true;
             if(dashboard.gameChoice()>=0&&(b&button::A)){
@@ -2140,18 +2227,25 @@ int main(){
                 }
             }
         }else if(screen==Screen::Catalog){
-            if((b&button::B)||(b&button::L)){screen=Screen::Home;dashboard.returnToMenu(2);notice.clear();catalogNotice.clear();redraw=true;continue;}
-            if(b&(button::Left|button::Right)){
-                const auto next=static_cast<WorkshopTab>(std::clamp(int(workshopTab)+((b&button::Right)?1:-1),0,int(WorkshopTab::CustomPackages)));
-                if(next!=workshopTab){workshopTab=next;ui.invalidateTouch();redraw=true;}
-                b&=~(button::A|button::X);
+            if(b&button::B){screen=Screen::Home;dashboard.returnToMenu(2);notice.clear();catalogNotice.clear();redraw=true;continue;}
+            if(workshopTab!=WorkshopTab::CustomPackages){
+                if(b&button::L){workshopFilter=static_cast<WorkshopFilter>((int(workshopFilter)+1)%3);redraw=true;}
+                if(b&button::X){workshopQuery=searchWorkshop(ui,workshopQuery);(void)navigation.update(0,button::X,SDL_GetTicks());redraw=true;b=0;}
+                if(b&button::Y){zipReturnTab=workshopTab;workshopTab=WorkshopTab::CustomPackages;ui.invalidateTouch();b=0;}
+                if(b&(button::Left|button::Right)){
+                    const WorkshopTab tabs[]={WorkshopTab::CustomMaps,WorkshopTab::Mods,WorkshopTab::Plugins};
+                    int index=0;for(int i=0;i<3;++i)if(tabs[i]==workshopTab)index=i;
+                    workshopTab=tabs[std::clamp(index+((b&button::Right)?1:-1),0,2)];ui.invalidateTouch();redraw=true;
+                    b&=~button::A;
+                }
             }
             if(workshopTab==WorkshopTab::CustomPackages){
                 const auto result=openLocalPackages(ui,install,contentUpdatesAllowed);
                 (void)navigation.update(0,result.held,SDL_GetTicks());
                 if(result.exit)exitRequested=true;
                 else if(result.tab>=0)workshopTab=static_cast<WorkshopTab>(result.tab);
-                else{screen=Screen::Home;dashboard.returnToMenu(result.section<0?2:result.section);if(result.section>=0&&result.section!=2)pendingSection=result.section;}
+                else if(result.section<0||result.section==2){workshopTab=zipReturnTab;sessionCustomMaps.dirty=sessionMods.dirty=true;}
+                else{screen=Screen::Home;dashboard.returnToMenu(result.section);pendingSection=result.section;}
                 redraw=true;continue;
             }else if(isWorkshopContentTab(workshopTab)){
                 auto& catalog=workshopContentCatalog(workshopTab);const bool mods=workshopTab==WorkshopTab::Mods;
@@ -2160,19 +2254,17 @@ int main(){
                     if(firstLoad){catalog.selected=0;catalog.scroll=catalog.scrollTarget=0;}
                     catalog.dirty=false;redraw=true;
                 }
-                if(b&button::X){
+                if(b&button::Minus){
                     const auto key=catalog.selected<catalog.items.size()?catalog.items[catalog.selected].id:std::string{};
                     loadWorkshopContent(ui,workshopTab,true);refreshWorkshopContentVersions(install,workshopTab);catalog.selected=0;
                     for(std::size_t i=0;i<catalog.items.size();++i)if(catalog.items[i].id==key)catalog.selected=i;
                     catalog.scroll=catalog.scrollTarget=0;redraw=true;
                 }
-                if(!catalog.items.empty()){
-                    catalog.selected=std::min(catalog.selected,catalog.items.size()-1);
-                    if((b&button::Down)&&catalog.selected+1<catalog.items.size()){++catalog.selected;redraw=true;}
-                    if((b&button::Up)&&catalog.selected>0){--catalog.selected;redraw=true;}
-                    const int top=234+int(catalog.selected)*142-catalog.scrollTarget;
-                    if(top>510)catalog.scrollTarget=std::min(pluginCatalogMaximumScroll(catalog.items.size()),catalog.scrollTarget+top-510);
-                    if(top<234)catalog.scrollTarget=std::max(0,catalog.scrollTarget-(234-top));
+                const auto visible=workshopMaps(catalog.items,catalog.versions,workshopQuery,workshopFilter);
+                if(!visible.empty()){
+                    catalog.selected=workshopMove(visible,catalog.selected,0);
+                    if(b&(button::Up|button::Down)){catalog.selected=workshopMove(visible,catalog.selected,(b&button::Down)?1:-1);redraw=true;}
+                    workshopKeepVisible(visible,catalog.selected,catalog.scrollTarget);
                     if(b&button::A){
                         const auto& map=catalog.items[catalog.selected];
                         const auto version=catalog.selected<catalog.versions.size()?catalog.versions[catalog.selected]:std::string{};
@@ -2187,21 +2279,24 @@ int main(){
                             "\nGame storage: "+deviceName(install.update.device)+" / "+install.languageFolder+
                             (mods?"\nSD payload: "+std::string(config::gameSdContentDisplayPath())+"\nZIP folders choose the actual destinations.":""),"INSTALL")){
                             std::string mapError;downloadWasCancelled=false;
-                            if(installMapJobs(ui,install,{{map.id,map.name,*release}},mapError))waitModal(ui,mods?"Mod installed":"Custom map installed",map.name+(mods?" is installed. Enable it from the game's mod menu.":" is ready. Launch the game through HQ."));
+                            if(installMapJobs(ui,install,{{map.id,map.name,*release}},mapError)){
+                                std::string languageNotice;
+                                if(!syncLanguagePacks(ui,install,{map.id},languageNotice))waitModal(ui,"Language installation paused",languageNotice,true);
+                                else waitModal(ui,mods?"Mod installed":"Custom map installed",map.name+(mods?" is installed. Enable it from the game's mod menu.":" is ready. Launch the game through HQ.")+(languageNotice.empty()?"":"\n\n"+languageNotice));
+                            }
                             else if(!downloadWasCancelled){lastSessionError=mapError;waitModal(ui,mods?"Mod install stopped":"Custom map install stopped",mapError,true);}
                             refreshWorkshopContentVersions(install,workshopTab);
                         }
                         redraw=true;
                     }
                 }
-            }else if(!pluginRuntimes.empty()){
-                if((b&button::Down)&&selected+1<pluginRuntimes.size()){++selected;redraw=true;}
-                if((b&button::Up)&&selected>0){--selected;redraw=true;}
-                const int itemTop=234+int(selected)*142-catalogScrollTarget;
-                if(itemTop>510)catalogScrollTarget=std::min(pluginCatalogMaximumScroll(pluginRuntimes.size()),catalogScrollTarget+itemTop-510);
-                if(itemTop<234)catalogScrollTarget=std::max(0,catalogScrollTarget-(234-itemTop));
-                if(b&button::X){
-                    const std::string selectedKey=pluginRuntimes[selected].plugin.key;
+            }else{
+                auto visible=pluginVisible();
+                selected=workshopMove(visible,selected,0);
+                if(b&(button::Up|button::Down)){selected=workshopMove(visible,selected,(b&button::Down)?1:-1);redraw=true;}
+                workshopKeepVisible(visible,selected,catalogScrollTarget);
+                if(b&button::Minus){
+                    const std::string selectedKey=selected<pluginRuntimes.size()?pluginRuntimes[selected].plugin.key:std::string{};
                     std::vector<PluginRuntime> refreshed;
                     std::string refreshStatus;
                     if(openWorkshop(ui,refreshed,refreshStatus,true)){
@@ -2210,20 +2305,15 @@ int main(){
                             [&](const PluginRuntime& item){return item.plugin.key==selectedKey;});
                         selected=found==pluginRuntimes.end()?0:
                             static_cast<std::size_t>(std::distance(pluginRuntimes.begin(),found));
-                        catalogScroll=std::min(catalogScroll,pluginCatalogMaximumScroll(pluginRuntimes.size()));
-                        const int refreshedTop=234+int(selected)*142-catalogScroll;
-                        if(refreshedTop>510)
-                            catalogScroll=std::min(pluginCatalogMaximumScroll(pluginRuntimes.size()),
-                                                   catalogScroll+refreshedTop-510);
-                        if(refreshedTop<234)catalogScroll=std::max(0,catalogScroll-(234-refreshedTop));
-                        catalogScrollTarget=catalogScroll;
+                        visible=pluginVisible();selected=workshopMove(visible,selected,0);
+                        workshopKeepVisible(visible,selected,catalogScroll);catalogScrollTarget=catalogScroll;
                         catalogNotice=refreshStatus;
                     }else catalogNotice=refreshStatus.empty()?"Catalog refresh failed; saved listings were kept.":refreshStatus;
                     if(catalogNotice.rfind("Could not refresh",0)==0||
                        catalogNotice.rfind("Catalog refresh failed",0)==0)
                         waitModal(ui,"Workshop refresh unavailable",catalogNotice,true);
                     redraw=true;
-                }else if(b&button::A){
+                }else if((b&button::A)&&!visible.empty()){
                     auto& runtime=pluginRuntimes[selected];
                     const std::string* prefetched=runtime.plugin.key=="UNBOUND_MOD_LINK"&&
                         !sharedReleaseFeed.empty()?&sharedReleaseFeed:nullptr;
@@ -2310,6 +2400,7 @@ int main(){
             else if(screen==Screen::Support)ui.support(supportReport.text,supportScroll,supportNotice);
             else if(screen==Screen::LocalMods)ui.localModManager(localMods,localSelected,localScroll,notice,!config::ghostsMode(),install.update.device,localDetailsScroll);
             else if(screen==Screen::Catalog){
+                ui.setWorkshopBrowse(workshopQuery,workshopFilter);
                 if(isWorkshopContentTab(workshopTab)){const auto& catalog=workshopContentCatalog(workshopTab);ui.workshopContent(workshopTab,catalog.items,catalog.versions,catalog.selected,catalog.scroll,catalog.notice,contentUpdatesAllowed&&mapPackTargetReady(install)&&!repairNeeded()&&!install.modVersion.empty()&&install.modVersion!="Not installed");}
                 else{std::vector<WorkshopPlugin> plugins;std::vector<PluginInstallStatus> statuses;std::vector<bool> checked,ready;for(const auto& runtime:pluginRuntimes){plugins.push_back(runtime.plugin);statuses.push_back(runtime.status);checked.push_back(runtime.checked);ready.push_back(runtime.releaseReady);}ui.pluginCatalog(plugins,statuses,checked,selected,catalogScroll,catalogNotice,ready);}
             }

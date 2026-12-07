@@ -105,14 +105,14 @@ int main(int argc,char** argv){
  std::vector<MapPack> packs{pack};
  ui.mapPacks(packs,{true},{""},0,active,"Unchecked packs keep their installed files.");
  if(!capture("map-packs")||!tap(400,400,TouchActionKind::MapPackRow,0)||
-    !tap(1000,555,TouchActionKind::MapPackDetails,0)||
+    !tap(520,690,TouchActionKind::Button,int(button::X))||
     !tap(1050,620,TouchActionKind::MapPackRow,1)||
     !tap(450,620,TouchActionKind::MapPackRow,2))return 8;
  packs.resize(32,pack);std::vector<bool> chosen(32,false);chosen[31]=true;
  std::vector<std::string> versions(32,"1.0.0");
  for(int i=0;i<32;++i){packs[i].name="DLC Pack "+std::to_string(i+1);packs[i].id=std::to_string(i);}
  ui.mapPacks(packs,chosen,versions,31,active,"Selection is saved for next time.");
- if(!capture("map-packs-scrolled")||!tap(400,520,TouchActionKind::MapPackRow,31))return 9;
+ if(!capture("map-packs-scrolled")||!tap(800,520,TouchActionKind::MapPackRow,31))return 9;
  auto nand=active;nand.update.device=Device::MLC;
  ui.mapPacks({pack},{true},{"1.0.0"},1,nand,"Install destination: internal storage.");
  if(!capture("map-packs-nand"))return 10;
@@ -130,57 +130,57 @@ int main(int argc,char** argv){
  PluginInstallStatus installed;installed.presence=PluginPresence::Managed;installed.installedVersion="1.0.0";installed.installedRevision=1;
  ui.setNavigation(2,false);
  ui.pluginCatalog(plugins,{installed,{},{}},{true,true,true},0,0,"",{true,true,true});
- if(!capture("workshop")||!tap(1050,580,TouchActionKind::PluginRow,0))return 13;
- if(!tap(767,146,TouchActionKind::WorkshopTab,1))return 50;
- ui.touchAction({true,true,1050,580});
+ if(!capture("workshop")||!tap(1050,610,TouchActionKind::PluginRow,0))return 13;
+ if(!tap(412,235,TouchActionKind::WorkshopTab,1))return 50;
+ ui.touchAction({true,true,1050,610});
  ui.workshopContent(WorkshopTab::CustomMaps);
- if(ui.touchAction({true,false,1050,580}))return 51;
- if(!capture("workshop-custom-maps")||!tap(573,146,TouchActionKind::WorkshopTab,0))return 52;
- ui.touchAction({true,true,1050,580});
- if(ui.touchAction({true,false,1050,580}))return 53;
+ if(ui.touchAction({true,false,1050,610}))return 51;
+ if(!capture("workshop-custom-maps")||!tap(1084,235,TouchActionKind::WorkshopTab,0))return 52;
+ ui.touchAction({true,true,1050,610});
+ if(ui.touchAction({true,false,1050,610}))return 53;
  if(!tap(105,300,TouchActionKind::Sidebar,2))return 54;
- if(!tap(1060,690,TouchActionKind::Button,int(button::B)))return 55;
+ if(!tap(1200,690,TouchActionKind::Button,int(button::B)))return 55;
  config::activeGame=Game::Ghosts;
  ui.workshopContent(WorkshopTab::CustomMaps);
- if(!capture("workshop-custom-maps-ghosts")||!tap(767,146,TouchActionKind::WorkshopTab,1))return 56;
+ if(!capture("workshop-custom-maps-ghosts")||!tap(412,235,TouchActionKind::WorkshopTab,1))return 56;
  config::activeGame=Game::BlackOpsII;
  ui.pluginCatalog(plugins,{installed,{},{}},{true,true,true},1,0,"",{true,true,true});
- if(!tap(1050,580,TouchActionKind::PluginRow,1)||!tap(767,146,TouchActionKind::WorkshopTab,1))return 57;
- // Both arrow buttons remain touchable in the footer.
- if(!tap(565,690,TouchActionKind::Button,int(button::Left))||
-    !tap(615,690,TouchActionKind::Button,int(button::Right)))return 58;
+ if(!tap(1050,610,TouchActionKind::PluginRow,1)||!tap(412,235,TouchActionKind::WorkshopTab,1))return 57;
+ // Categories remain directly touchable in the dedicated category row.
+ if(!tap(748,235,TouchActionKind::WorkshopTab,int(WorkshopTab::Mods))||
+    !tap(1084,235,TouchActionKind::WorkshopTab,int(WorkshopTab::Plugins)))return 58;
  MapPack custom;custom.id="custom-island";custom.name="Island Outpost";
  custom.description="A community survival map. Hold the outpost and watch the shoreline.";
  custom.full={"UNIVERSAL",ReleaseKind::Full,"","1.0.1","https://example.test/Island-v1.0.1.zip",std::string(64,'a'),268435456};
  custom.patches.push_back({"UNIVERSAL",ReleaseKind::Patch,"1.0.0","1.0.1","https://example.test/Island-patch.zip",std::string(64,'b'),10485760});
  ui.workshopContent(WorkshopTab::CustomMaps,{custom},{"1.0.0"},0,0,"",true);
- if(!capture("workshop-custom-maps-update")||!tap(1050,580,TouchActionKind::CustomMapAction,0)||
-    !tap(450,300,TouchActionKind::CustomMapRow,0))return 59;
+ if(!capture("workshop-custom-maps-update")||!tap(1050,610,TouchActionKind::CustomMapAction,0)||
+    !tap(450,350,TouchActionKind::CustomMapRow,0))return 59;
  ui.workshopContent(WorkshopTab::CustomMaps,{custom},{"1.0.1"},0,0,"",true);
- if(!capture("workshop-custom-maps-reinstall")||!tap(1050,580,TouchActionKind::CustomMapAction,0))return 60;
+ if(!capture("workshop-custom-maps-reinstall")||!tap(1050,610,TouchActionKind::CustomMapAction,0))return 60;
  ui.workshopContent(WorkshopTab::CustomMaps,{custom},{"1.0.2"},0,0,"",true);
- ui.touchAction({true,true,1050,580});if(ui.touchAction({true,false,1050,580}))return 61;
+ ui.touchAction({true,true,1050,610});if(ui.touchAction({true,false,1050,610}))return 61;
  ui.workshopContent(WorkshopTab::Mods);
- if(!capture("workshop-mods-empty")||!tap(961,146,TouchActionKind::WorkshopTab,2))return 70;
+ if(!capture("workshop-mods-empty")||!tap(748,235,TouchActionKind::WorkshopTab,2))return 70;
  MapPack mod=custom;mod.id="mod-survival";mod.name="Survival Rules";
  mod.description="A sample gameplay mod. Install it, then enable it from the game's mod menu.";
  mod.full.compressedBytes=4194304;
  ui.workshopContent(WorkshopTab::Mods,{mod},{""},0,0,"",true);
- if(!capture("workshop-mods-install")||!tap(1050,580,TouchActionKind::CustomMapAction,0)||!tap(450,300,TouchActionKind::CustomMapRow,0))return 71;
+ if(!capture("workshop-mods-install")||!tap(1050,610,TouchActionKind::CustomMapAction,0)||!tap(450,350,TouchActionKind::CustomMapRow,0))return 71;
  ui.workshopContent(WorkshopTab::Mods,{mod},{"1.0.0"},0,0,"",true);
- if(!capture("workshop-mods-update")||!tap(1050,580,TouchActionKind::CustomMapAction,0))return 72;
+ if(!capture("workshop-mods-update")||!tap(1050,610,TouchActionKind::CustomMapAction,0))return 72;
  ui.workshopContent(WorkshopTab::Mods,{mod},{"1.0.1"},0,0,"",true);
  if(!capture("workshop-mods-reinstall"))return 73;
  ui.workshopContent(WorkshopTab::Mods,{mod},{"1.0.2"},0,0,"",true);
- ui.touchAction({true,true,1050,580});if(ui.touchAction({true,false,1050,580}))return 74;
+ ui.touchAction({true,true,1050,610});if(ui.touchAction({true,false,1050,610}))return 74;
  config::activeGame=Game::Ghosts;
  ui.workshopContent(WorkshopTab::Mods,{mod},{""},0,0,"",true);
- if(!capture("workshop-mods-ghosts")||!tap(1155,146,TouchActionKind::WorkshopTab,3))return 75;
+ if(!capture("workshop-mods-ghosts")||!tap(1155,146,TouchActionKind::WorkshopZip,0))return 75;
  config::activeGame=Game::BlackOpsII;
  std::vector<SdPackageEntry> packages{{"..","fs:/vol/external01/unbound",true,0},{"Community maps","fs:/vol/external01/unbound/packages/Community maps",true,0},{"Local-Release.zip","fs:/vol/external01/unbound/packages/Local-Release.zip",false,435552442}};
  ui.localPackages("fs:/vol/external01/unbound/packages",packages,2,0,"");
  if(!capture("workshop-custom-packages")||!tap(1060,580,TouchActionKind::PackageEntry,2)||!tap(440,325,TouchActionKind::PackageEntry,1))return 65;
- if(!tap(573,146,TouchActionKind::WorkshopTab,0)||!tap(767,146,TouchActionKind::WorkshopTab,1)||!tap(1155,146,TouchActionKind::WorkshopTab,3))return 66;
+ if(!tap(105,300,TouchActionKind::Sidebar,2))return 66;
  if(!tap(640,690,TouchActionKind::Button,int(button::Y)))return 67;
  ui.localPackages("fs:/vol/external01",{},0,0,"No folders or ZIP packages here.");
  if(!capture("workshop-custom-packages-empty"))return 68;
@@ -305,8 +305,8 @@ int main(int argc,char** argv){
  if(!parsePluginRelease(starFeed,starApps[0],starRelease))return 81;
  ui.setNavigation(2,false);
  ui.pluginCatalog(starApps,{{},{},{}},{true,true,true},0,0,"",{true,true,true});
- if(!capture("workshop-apps-plugins-starpad")||!tap(1050,580,TouchActionKind::PluginRow,0)||
-    !tap(573,146,TouchActionKind::WorkshopTab,0))return 82;
+ if(!capture("workshop-apps-plugins-starpad")||!tap(1050,610,TouchActionKind::PluginRow,0)||
+    !tap(1084,235,TouchActionKind::WorkshopTab,0))return 82;
  ui.pluginDetails(starApps[0],&starRelease,{},false,0,0,"", "Release v0.8.31 is ready.");
  if(!capture("workshop-starpad-details")||!tap(490,620,TouchActionKind::PluginAction,0))return 83;
  config::activeGame=Game::Ghosts;

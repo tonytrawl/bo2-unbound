@@ -118,6 +118,7 @@ InstallMenuResult runQuickUpdates(Ui& ui,GameInstall& install,GameInstall& autom
             bool ok=plan.core.empty()||installCorePlan(ui,install,plan.core,error,false,true);
             if(ok)ok=finishContentMigration(ui,install,error);
             if(ok)ok=installMapJobs(ui,install,plan.maps,error,true);
+            if(ok){std::string languageNotice;ok=syncLanguagePacks(ui,install,changedContentIds(plan.maps,!plan.core.empty()),languageNotice);if(!ok)error=languageNotice;else if(!languageNotice.empty())languagePackageStatus=languageNotice;}
             useInternetPackageSource=previousInternetSource;
             if(ok){
                 lastSessionError.clear();refreshRecovery();

@@ -1,4 +1,5 @@
 #include "map_packs.hpp"
+#include "language_packs.hpp"
 #include "workshop_bundle.hpp"
 #include "package_prefetch.hpp"
 #include "plugin_staging.hpp"
@@ -3887,6 +3888,22 @@ bool resetCorePackageDownloadCache(const std::string& sha256,std::string& error)
     return clearCorePackageCacheWithIo(sha256,io,error);
 }
 
+// Mark affected translations before base writes. This survives cancellation and
+// same-version repairs, where the content version itself cannot reveal overwrites.
+bool invalidateLanguagePackages(const GameInstall& install,const std::string& contentId,std::string& error){
+    const auto root=std::string(config::gameStateRoot())+"/languages";
+    DIR* directory=opendir(root.c_str());
+    if(!directory){if(errno==ENOENT)return true;error="Could not inspect language install records";return false;}
+    std::vector<std::string> paths;
+    while(auto* entry=readdir(directory)){const std::string name=entry->d_name;if(name.ends_with(".applied.txt"))paths.push_back(root+"/"+name);}
+    closedir(directory);
+    for(const auto& path:paths){
+        std::string stamp;if(!readInstallState(path,stamp,error))return false;
+        if(languageStampNeedsReapply(stamp,install,contentId)&&!writeTextFileAtomic(path,stamp+"REAPPLY\n",error))return false;
+    }
+    return true;
+}
+
 bool installCoreArchive(const std::string& archive, const GameInstall& install,
                         const std::string& newVersion, std::string& error,
                         const ProgressCallback& progress,
@@ -3902,12 +3919,19 @@ bool installCoreArchive(const std::string& archive, const GameInstall& install,
     // destination. These are small metadata reads, never a recursive file scan.
     if (!revalidateInstallDestination(install, error, true)) return false;
     const auto marker = install.update.root + "/" + config::VersionRelativePath;
+    bool prepared=false;
+    const auto prepare=[&](std::string& failure){
+        if(prepared)return true;
+        if(beforeMutation&&!beforeMutation(failure))return false;
+        if(!invalidateLanguagePackages(install,"core",failure))return false;
+        prepared=true;return true;
+    };
     return extractArchive(archive, coreMapper, const_cast<GameInstall*>(&install), error,
                           progress, [&marker, &newVersion](std::string& commitError) {
                               std::string previous;
                               if(!readInstallState(marker,previous,commitError))return false;
                               return writeTextFileAtomic(marker, markerWithCore(previous,newVersion), commitError);
-                          }, {}, beforeMutation);
+                          }, {}, prepare);
 }
 
 bool readInstallState(const std::string& path,std::string& text,std::string& error){
@@ -3949,15 +3973,25 @@ bool retireModLink(bool& changed,std::string& error){
 bool installMapArchive(const std::string& archive, const GameInstall& install,
                        const std::string& id, const std::string& version,
                        std::string& error, const ProgressCallback& progress,
-                       const std::function<bool(std::string&)>& beforeMutation) {
+                       const std::function<bool(std::string&)>& beforeMutation, const std::string& languageArchiveSha) {
     if(!packId(id)||!mapPackTargetReady(install)){error="Choose an available Core update destination first.";return false;}
     if(!revalidateInstallDestination(install,error,true))return false;
     struct MapContext {
         const GameInstall& game;
         bool modPackage;
+        bool languagePackage;
         std::set<std::string> otherFiles;
         std::vector<std::pair<std::string,std::string>> paths;
-    } context{install,id.rfind("mod-",0)==0,{},{}};
+    } context{install,id.rfind("mod-",0)==0,languageManagedId(id),{},{}};
+    std::string languageIntent;
+    if(context.languagePackage){
+        std::string markerText;
+        if(!readTextFile(languageStatePath(install,id,".intent.txt"),languageIntent,65536)||
+           !readTextFile(install.update.root+"/"+config::VersionRelativePath,markerText,65536)||
+           !languageIntentMatches(languageIntent,install,id,version,markerText,languageArchiveSha)){
+            error="The language package no longer matches this installed content. Refresh its language manifest before retrying.";return false;
+        }
+    }
     const auto stateRoot=std::string(config::gameStateRoot())+"/maps";
     const auto device=install.update.device;
     const auto ownershipSuffix=mapOwnershipSuffix(device);
@@ -3967,6 +4001,8 @@ bool installMapArchive(const std::string& archive, const GameInstall& install,
     while(auto* entry=readdir(records)){
         const std::string name=entry->d_name;
         if((!name.ends_with("~usb.files")&&!name.ends_with("~nand.files"))||name.rfind(id+"~",0)==0)continue;
+        const bool otherLanguage=languageManagedId(name.substr(0,name.find('~')));
+        if(context.languagePackage!=otherLanguage)continue;
         const bool sameDevice=name.ends_with(ownershipSuffix);
         std::string saved;
         if(!readTextFile(stateRoot+"/"+name,saved,1024*1024)){closedir(records);error="Could not read map file ownership";return false;}
@@ -3987,13 +4023,14 @@ bool installMapArchive(const std::string& archive, const GameInstall& install,
         }
         const auto layout=packageRoute(name,state.game.languageFolder);
         if(layout.area==PackageArea::Sd){
+            if(state.languagePackage)return false;
             const auto key="sd:"+layout.relative;
             if(state.otherFiles.count(lowerValue(key)))return false;
             if(!coreMapper(name,target,logical,const_cast<GameInstall*>(&state.game)))return false;
             state.paths.push_back({key,target});return true;
         }
         std::string relative;
-        if(!mapPackRelativePath(name,state.game.languageFolder,relative))return false;
+        if(state.languagePackage?!languagePayloadRelative(name,state.game.languageFolder,relative):!mapPackRelativePath(name,state.game.languageFolder,relative))return false;
         if(state.otherFiles.count(lowerValue(relative)))return false;
         const auto path="update/content"+(relative.empty()?"":"/"+relative);
         if(!coreMapper(path,target,logical,const_cast<GameInstall*>(&state.game)))return false;
@@ -4003,6 +4040,13 @@ bool installMapArchive(const std::string& archive, const GameInstall& install,
     const auto marker=install.update.root+"/"+config::VersionRelativePath;
     const auto receipt=mapReceiptPath(stateRoot,id,install.languageFolder,device);
     const auto ownedPath=stateRoot+"/"+id+"~"+install.languageFolder+ownershipSuffix;
+    bool prepared=false;
+    const auto prepare=[&](std::string& failure){
+        if(prepared)return true;
+        if(beforeMutation&&!beforeMutation(failure))return false;
+        if(!context.languagePackage&&!invalidateLanguagePackages(install,id,failure))return false;
+        prepared=true;return true;
+    };
     return extractArchive(archive,mapper,&context,error,progress,
         [&](std::string& failure){
             std::string previous;
@@ -4019,10 +4063,11 @@ bool installMapArchive(const std::string& archive, const GameInstall& install,
             }
             owned.clear();
             for(const auto& value:unique)owned+=value+"\n";
+            if(context.languagePackage&&!writeTextFileAtomic(languageStatePath(install,id,".applied.txt"),languageIntent,failure))return false;
             if(!writeTextFileAtomic(ownedPath,owned,failure))return false;
             if(!writeTextFileAtomic(receipt,version+"\n"+install.update.root+"\n",failure))return false;
             return writeTextFileAtomic(marker,markerWithPack(previous,id,version,install.languageFolder,device),failure);
-        },[](std::string&){return true;},beforeMutation,&install);
+        },[](std::string&){return true;},prepare,&install);
 }
 
 #include "local_package_platform.inc"

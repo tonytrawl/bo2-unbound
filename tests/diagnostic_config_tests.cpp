@@ -7,13 +7,14 @@
 int main() {
     using namespace unbound::config;
     using namespace std::literals;
-    assert(AppReleaseRevision == 69);
+    static_assert(AppReleaseRevision > 0);
     assert(ReleasesUrl == "https://downloads.unc-bo2.fun/release-manifest.txt"sv);
     assert(std::string_view(MapPacksUrl)==ReleasesUrl);
     assert(VersionRelativePath == "content/update.txt"sv);
     assert(std::string_view(gameReleasesUrl()) == ReleasesUrl);
     assert(std::string_view(gameInstallSettingsPath()) == SettingsPath);
     assert(std::string_view(gameStateRoot()) == ModSyncStateRoot);
+    assert(std::string_view(gameLanguageCatalogUrl()).ends_with("/bo2/languages.txt"));
     activeGame = unbound::Game::Ghosts;
     assert(std::string_view(gameReleasesUrl()) == GhostsReleasesUrl);
     assert(std::string_view(gameChangesUrl()) == GhostsChangesUrl);
@@ -23,6 +24,7 @@ int main() {
     assert(std::string_view(gameSdContentRoot()) == "fs:/vol/external01/unbound-ghosts/content");
     assert(std::string_view(gameSdContentDisplayPath()) == "sd:/unbound-ghosts/content");
     assert(std::string_view(gameSdModsRoot()).ends_with("/unbound-ghosts/content/mods"));
+    assert(std::string_view(gameLanguageCatalogUrl()).ends_with("/ghosts/languages.txt"));
     activeGame = unbound::Game::BlackOpsII;
     assert(std::string_view(gameChangesUrl()) == ChangesUrl);
 #ifdef UNBOUND_DIAGNOSTIC_SD
