@@ -45,7 +45,7 @@ Choose **Mods → Edit Mod** and select the folder with `modload.txt`. Click a f
 
 ## Looking inside game files
 
-- **Fastfiles** — Open a decoded `.zone` directly. For an encrypted Wii U v148 `.ff`, Preview 8.1 can use your existing Studio profile or a matching binary reader key that you select for the session. The download contains no key or game files. Save writes a new `.zone`, so keep the original `.ff`.
+- **Fastfiles** — Open a decoded `.zone` directly. For Wii U v148 fastfiles, Preview 8.2 automatically reads your own 32-byte binary `studio-v148.key` beside `T6U Tool Kit.exe`. You can also use an existing Studio profile or pick a key for one session. Keep your key private and share only the original ZIP. Save writes a new `.zone`, so keep the original `.ff`.
 - **Models** — Select an XModel, click **Link IPAK** and enable **Show textures**. Keep the matching base split archives beside the map's IPAK. **Materials** shows which images the viewer could match.
 - **Textures** — Export the original first. A matching DDS can replace the top mip of a supported image.
 - **Sound banks** — Open a `.sabl` or `.sabs` and double-click a row to play it. Replacements use 16-bit PCM WAV.
