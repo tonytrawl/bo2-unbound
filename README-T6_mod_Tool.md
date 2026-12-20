@@ -2,7 +2,9 @@
 
 T6U Tool Kit brings the T6 Mod Tool and the archive editor into one Windows app. Use **Mods** to build something for Project Unbound. Use **Home** to look inside a map, preview a model or edit a sound bank.
 
-[Get T6U Tool Kit](https://github.com/Unbound-Project/T6U-ToolKit/releases) · [Tool Kit guide and source](https://github.com/Unbound-Project/T6U-ToolKit) · [Installing local mods](README.md#local-mods-and-mod-manager)
+[Installing local mods](README.md#local-mods-and-mod-manager) · [T6U Tool Kit downloads](https://github.com/Unbound-Project/T6U-ToolKit/releases)
+
+The [Preview 8.2 download](https://github.com/Unbound-Project/T6U-ToolKit/releases/tag/v3.0.0-preview.8.2) and source are in a private repository. Sign in with a GitHub account that has access. If you already have the Windows ZIP, you can follow this guide without signing in.
 
 ## Your first mod
 
