@@ -18,7 +18,7 @@ HQ finds your supported game and official update, detects its region, language, 
 
 <div align="center">
 
-**Guides:** [Install HQ](#installing-hq) · [Workshop](#workshop) · [Use local mods](#local-mods-and-mod-manager) · [Create mods with the Unbound T6 Mod Tool](README-T6_mod_Tool.md)
+**Guides:** [Install HQ](#installing-hq) · [Workshop](#workshop) · [Use local mods](#local-mods-and-mod-manager) · [Create mods with T6U Tool Kit](README-T6_mod_Tool.md)
 
 **Open source:** [View the app source](source/) · [Build HQ](docs/BUILD.md) · [GPLv3 license](LICENSE)
 
@@ -136,7 +136,7 @@ description=A custom survival experience for Diner.
 author=Example Author
 ```
 
-The [Unbound T6 Mod Tool guide](README-T6_mod_Tool.md) explains how to create, edit, and validate loader-ready BO2 mods on Windows. Copy the finished mod folder to the matching SD path above, or install a packaged mod through Workshop.
+The [T6U Tool Kit guide](README-T6_mod_Tool.md) explains how to create, edit, and validate loader-ready BO2 mods on Windows. Copy the finished mod folder to the matching SD path above, or install a packaged mod through Workshop.
 
 Mod Manager shows SD and console copies in one list, with each mod's name, author, and description.
 ---

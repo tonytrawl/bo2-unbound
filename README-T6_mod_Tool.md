@@ -1,237 +1,55 @@
-# Unbound T6 Mod Tool
+# Making a BO2 mod with T6U Tool Kit
 
-A Windows editor and mod-folder builder for loose **Call of Duty: Black Ops II** Wii U mods.
-It creates the loader-ready folder structure, edits manifests and tables, compiles scripts,
-converts Wii U and PC bytecode, and imports Wii U texture replacements from common image
-formats.
+T6U Tool Kit brings the T6 Mod Tool and the archive editor into one Windows app. Use **Mods** to build something for Project Unbound. Use **Home** to look inside a map, preview a model or edit a sound bank.
 
-**Created by [tonytrawl](https://github.com/tonytrawl).**
+[Get T6U Tool Kit](https://github.com/Unbound-Project/T6U-ToolKit/releases) · [Tool Kit guide and source](https://github.com/Unbound-Project/T6U-ToolKit) · [Installing local mods](README.md#local-mods-and-mod-manager)
 
-## Contents
+## Your first mod
 
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Quick start](#quick-start)
-- [Mod folder layout](#mod-folder-layout)
-- [Script lanes](#script-lanes)
-- [Script editor](#script-editor)
-- [Gametype tools](#gametype-tools)
-- [Manifest editor](#manifest-editor)
-- [CFG and CSV editors](#cfg-and-csv-editors)
-- [Texture replacement](#texture-replacement)
-- [Validation and loader limits](#validation-and-loader-limits)
-- [Troubleshooting](#troubleshooting)
-- [Building from source](#building-from-source)
+Extract the Windows x64 ZIP and run **T6U Tool Kit.exe** on Windows 10 or 11. No Python or OAT installation is needed. You can make a loose mod without opening a fastfile.
 
-## Features
+1. Click **Mods → Create Mod**. For this example, name the folder `my_first_mod`.
+2. Open **Manifest**, enter the display name and description, then save.
+3. Choose **Auto-run Script** to run your script when the mod loads. Put your startup code in `main()`.
+4. Press **F7** to check the script, then save. Click **Refresh + Validate** to check the whole folder.
+5. Choose **Open Mod Folder** and copy `my_first_mod` to `sd:/unbound/content/mods/`.
+6. Open Mod Manager in Project Unbound and select your mod.
 
-- Create a loader-ready mod folder without assembling its directories by hand.
-- Edit existing loose mods and their `modload.txt` manifests.
-- Create Multiplayer and Zombies gametype scaffolds.
-- Create register-only scripts under `scripts/`.
-- Create startup scripts under `custom_scripts/` that automatically run `main()`.
-- Insert existing GSC files and convert them to Wii U byte order.
-- Open and edit GSC, CSC, Lua/HKS, CFG, and CSV StringTable files.
-- Compile plain GSC or Lua source for Wii U or PC.
-- Convert individual files or batches between Wii U big-endian and PC little-endian.
-- Import IWI, DDS, PNG, JPEG, BMP, TGA, GIF, TIFF, and WebP images as Wii U GX2 textures.
-- Preview `.gx2` files and validate the mod against known loader limits.
-- Preserve the original file with a `.bak` backup on the first overwrite.
-- Open a complete in-app guide with **Help** or **F1**.
-
-## Requirements
-
-- Windows 10 or Windows 11, 64-bit.
-- A legally obtained copy of Call of Duty: Black Ops II for Wii U.
-- Project Unbound installed on a Wii U or Cemu
-
-## Installation
-
-1. Download `Unbound_T6_Mod_Tool_Public` from the project release.
-2. Put it in any writable folder.
-3. Run the executable.
-
-Windows may show a SmartScreen warning for an unsigned community executable. Verify the
-release checksum before running it if one is supplied with the download.
-
-## Quick start
-
-1. Open the tool.
-2. Select **Create Mod**.
-3. Choose the parent `content\mods` directory.
-4. Enter the new mod folder name. The folder name becomes the mod id.
-5. Edit `modload.txt` and add scripts, a gametype, tables, or replacement images.
-6. Select each edited file and use **File > Save** or press **Ctrl+S**.
-7. Resolve errors shown in the validation panel.
-8. Start the game, open the Mods menu, and select the mod.
-```
-
-You can also select **Edit Mod** and point the tool at an existing mod folder.
-
-## Mod folder layout
+The finished folder should look like this.
 
 ```text
-content/mods/<mod-folder>/
+sd:/unbound/content/mods/my_first_mod/
 ├── modload.txt
 ├── scripts/
-│   ├── maps/
-│   ├── mp/
-│   └── images/
 └── custom_scripts/
-    └── scripts whose main() function runs automatically
 ```
 
-The mod folder name is the mod id. Only `scripts/` and `custom_scripts/` are loader asset
-roots. Placing an arbitrary asset folder beside them does not register its contents.
+If your mod doesn't appear, check for an extra folder left over from extracting a ZIP. Open `my_first_mod` and you should see `modload.txt` right away.
 
-## Script lanes
+## Which script button do I use?
 
-| Folder | Loader behavior | Use it for |
+| If you want to… | Choose | The file goes in |
 | --- | --- | --- |
-| `scripts/` | Registers the asset without automatically calling `main()` | Replacements and assets the game already requests |
-| `custom_scripts/` | Registers the asset and automatically calls `main()` | New startup hooks and independent custom scripts |
+| Run `main()` when your mod starts | Auto-run Script | `custom_scripts/` |
+| Replace an asset that the game requests by name | Register Script | `scripts/` |
 
-A script placed in the wrong lane can load without producing any visible result. Use
-`custom_scripts/` when the script needs the loader to start it.
+A registered script can load without running anything. If you expected something to happen at startup, check which folder you used. Keep the original asset path when replacing a game script.
 
-## Script editor
+## Editing an existing project
 
-The **View** selector provides three representations:
+Choose **Mods → Edit Mod** and select the folder with `modload.txt`. Click a file in the tree to edit it. **Save** keeps a backup of the previous project file in `.t6u-backups`. **Save As** writes a separate copy. **Alt+Home** takes you back to the Mods start page.
 
-### Source
+**Convert PC Mod** writes a separate folder. Read its report before testing. PC-only engine calls and unsupported assets may still need work.
 
-Decompiles compiled bytecode into readable source. Saving recompiles the source. If the
-decompiler could not recover every function, the tool warns because saving would omit the
-missing functions.
+**Build zone** is optional. It collects supported project files into an editable `.zone`. Keep using the loose folder for Mod Manager, especially if you rely on automatic startup scripts.
 
-### Assembly
+## Looking inside game files
 
-Shows the precise GSC representation. Supported GSC files can round-trip byte-for-byte.
-Compiled Lua assembly is read-only because the tool does not have a Lua assembly writer.
+- **Fastfiles** — Open a decoded `.zone` directly. For an encrypted Wii U v148 `.ff`, Preview 8.1 can use your existing Studio profile or a matching binary reader key that you select for the session. The download contains no key or game files. Save writes a new `.zone`, so keep the original `.ff`.
+- **Models** — Select an XModel, click **Link IPAK** and enable **Show textures**. Keep the matching base split archives beside the map's IPAK. **Materials** shows which images the viewer could match.
+- **Textures** — Export the original first. A matching DDS can replace the top mip of a supported image.
+- **Sound banks** — Open a `.sabl` or `.sabs` and double-click a row to play it. Replacements use 16-bit PCM WAV.
 
-### Text
+For archive editing, supported formats and build steps, see the [Tool Kit README](https://github.com/Unbound-Project/T6U-ToolKit#readme).
 
-Used for plain source files. Select **Tools > Compile this text** or **Convert this file** to
-produce Wii U or PC bytecode.
-
-### Useful shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+O` | Open a script file |
-| `Ctrl+S` | Save the active file or mod editor |
-| `Ctrl+F` | Find inside the script editor |
-| `F1` | Open the complete in-app help window |
-
-## Gametype tools
-
-Select **+ Gametype** in a mod to generate the required server script, client script, and CFG
-paths for Multiplayer or Zombies. The generated scripts are compiled Wii U bytecode rather
-than plain text saved with a `.gsc` extension.
-
-The tool places each mode in its expected path, including the different Zombies server and
-settings directories.
-
-## Manifest editor
-
-Select `modload.txt` in the mod tree to edit:
-
-| Field | Purpose |
-| --- | --- |
-| Name | Display name in the Mods menu |
-| Description | User-facing mod description |
-| Author | Mod author credit |
-| Command | Optional loader command; may be repeated |
-| Reload | Requests teardown/reload behavior after selection |
-| Scope | Applies the mod to `map`, `frontend`, or `both` |
-
-Unknown manifest fields are retained when the file is saved.
-
-## CFG and CSV editors
-
-### CFG
-
-Gametype CFG files open as editable setting grids. The editor can add or remove settings and
-provides stock presets as a starting point.
-
-### CSV StringTables
-
-CSV files open as rectangular grids. The editor preserves quoted commas, escaped quotes, and
-multiline cells. Adding or removing a column changes every row so the table remains valid for
-the engine.
-
-## Texture replacement
-
-The public image workflow creates **loose replacements for existing game images**.
-
-1. Select **+ Loose texture replacement**.
-2. Choose an IWI, DDS, PNG, JPEG, BMP, TGA, GIF, TIFF, or WebP file.
-3. Enter the exact stock GfxImage asset name.
-4. The converted file is written to `scripts/images/<asset-name>.gx2`.
-
-The replacement should match the stock image's dimensions and texture format. Arbitrary new
-image names do not create Materials or references to those images. A bad name or incompatible
-surface can produce a missing texture or an in-game crash.
-
-Normal images with transparency are encoded as BC3. Fully opaque images are encoded as BC1.
-
-## Validation and loader limits
-
-The validation panel reports assets, auto-run scripts, image count, shared arena use, and
-layout problems. Current checks include these loader limits:
-
-| Limit | Value |
-| --- | ---: |
-| Queued directories | 32 |
-| Relative asset path | 128 bytes |
-| Auto-run `custom_scripts` | 32 |
-| File read size | 128 KiB per file |
-| Shared registration arena | 256 KiB |
-
-GX2 image payloads do not consume the shared registration arena in the same way as ordinary
-registered files, but their names and surface compatibility still matter.
-
-## Troubleshooting
-
-### The mod does not appear
-
-- Confirm the folder is directly inside `content/mods/`.
-- Confirm `modload.txt`, `scripts/`, and `custom_scripts/` are inside the mod folder.
-- Check the validation panel for invalid paths or limits.
-- Confirm the installed RPL includes the loose mod loader.
-
-### A custom script appears but does not run
-
-- Put new startup scripts under `custom_scripts/`.
-- Confirm the script contains `main()`.
-- Confirm the file is compiled Wii U bytecode. Plain text with a `.gsc` extension will not run.
-
-### A replacement script has no effect
-
-Files under `scripts/` are registered but not started automatically. Their engine asset path
-must exactly match the script the game requests.
-
-### A texture is missing or crashes the game
-
-- Use the exact existing stock image name.
-- Match the original dimensions and format.
-- Test one replacement at a time on Cemu before moving it to hardware.
-
-### Source view reports an incomplete decompile
-
-Do not save the incomplete Source view unless you accept losing the refused functions. Use
-Assembly for supported byte-exact GSC editing, or use conversion without editing the script.
-
-### The Mods menu freezes or displays damaged text
-
-Validate `modload.txt`, avoid malformed CSV quoting, and stay within the loader's path, file,
-directory, and arena limits.
-
-## Credits
-
-Created by **[tonytrawl](https://github.com/tonytrawl)**.
-
-This is an independent community project and is not affiliated with Activision, Treyarch,
-Nintendo, or the Cemu project. Product names and trademarks belong to their respective
-owners.
+Created by [tonytrawl](https://github.com/tonytrawl). This independent community project is unaffiliated with Activision, Treyarch, Nintendo and Cemu.
