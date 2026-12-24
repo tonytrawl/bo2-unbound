@@ -1,5 +1,5 @@
 # UNBOUND_PLUGIN_RELEASE_V1
-STARPAD|834|v0.8.36|https://github.com/Unbound-Project/StarPad-Releases/releases/download/v0.8.36/StarPad-v0.8.36.zip|d1d9f22101691fda3d728c1a5f028efda173ca9ec81ecf41ef2d1a507a3d9c20|82330155
+STARPAD|835|v0.8.40|https://github.com/Unbound-Project/StarPad-Releases/releases/download/v0.8.40/StarPad-v0.8.40.zip|9ad1ee5fba5ad693d02c9908bc83e97b492d741c0b51f3ad5ba0804dc9d3252c|82334208
 FILE|wiiu/achievements/lists/achievements.json|93c3b8383874fa717e707d0265a448f0b79d15bf4c8c557ad5e891276716a61e|270108
 FILE|wiiu/achievements/popup/coin_bronze.tex|706bdd7757078fdf5cda55433f10d0d2107765a936cb815f46ac72dab7c9a990|921612
 FILE|wiiu/achievements/popup/coin_gold.tex|36b0de5344c42df0146db890d80968d1cbbb2402e9e24bb775c57d232d361525|921612
@@ -69,5 +69,5 @@ FILE|wiiu/achievements/popup/sounds/silver.pcm|80fe3eaaf0f7509fd53b657a77bd6ff77
 FILE|wiiu/achievements/popup/sounds/star.pcm|eb524ee7584e5399b55283b02cbc3b229c824c81554a53beb5ef089adbe3b36d|595438
 FILE|wiiu/achievements/popup/star.tex|1b6ad995c9d9677fc06d78bb14683ba8b412d86e3d478cd057ae291f78eeb5e6|65548
 FILE|wiiu/achievements/popup/star_trail.tex|ff25d59a209d5d432df49e8aa9d8d642e537170c7ac514a19d166ff4f880d741|16396
-FILE|wiiu/apps/AchievementCentreGX2.wuhb|a8d349ae144b8afba3c6d9cab87fa10b03a4364e6d088bbac905fc4e94235958|64659220
-FILE|wiiu/environments/aroma/plugins/AchievementPlugin.wps|c2d73488cee5953ac463aacb704b2cb394563a9fb7cc619d5867b3cb0a5721ce|700098
+FILE|wiiu/apps/AchievementCentreGX2.wuhb|d6d1e11dec93abb70efc4bb2571e705c1e2b43e740a1a2af2189e1df9ef68ef5|64659188
+FILE|wiiu/environments/aroma/plugins/AchievementPlugin.wps|1d15b9d6c9ebf2f05db36e4c12d3a49c7197d7a19277cc96d27c395fd4736f92|704408
