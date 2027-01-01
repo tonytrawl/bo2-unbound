@@ -14,13 +14,16 @@ struct QuickUpdateRow {
     bool timingFromHistory=false;
 };
 struct QuickMapUpdate { std::string id,name; Release release; };
+struct QuickPluginUpdate { WorkshopPlugin plugin; PluginRelease release; std::string installed; std::uint64_t installedRevision=0; };
 struct QuickMapState { const MapPack* pack; std::string installed; };
 struct QuickUpdatePlan {
     GameInstall target;
     std::vector<const Release*> core;
     std::vector<QuickMapUpdate> maps;
+    std::vector<QuickPluginUpdate> plugins;
     std::vector<QuickUpdateRow> rows;
     bool coreCurrent = false;
+    bool hasGameContent() const { return !core.empty()||!maps.empty(); }
     bool empty() const { return rows.empty(); }
 };
 
@@ -74,11 +77,21 @@ inline bool sameQuickRelease(const Release& left,const Release& right) {
         left.version==right.version&&left.downloadUrl==right.downloadUrl&&left.sha256==right.sha256&&left.compressedBytes==right.compressedBytes;
 }
 inline bool sameQuickUpdatePlan(const QuickUpdatePlan& left,const QuickUpdatePlan& right) {
-    if(!sameQuickUpdateTarget(left.target,right.target)||left.core.size()!=right.core.size()||left.maps.size()!=right.maps.size())return false;
+    if(left.hasGameContent()!=right.hasGameContent()||left.core.size()!=right.core.size()||left.maps.size()!=right.maps.size()||left.plugins.size()!=right.plugins.size())return false;
+    if(left.hasGameContent()&&!sameQuickUpdateTarget(left.target,right.target))return false;
+    for(std::size_t i=0;i<left.plugins.size();++i){const auto& a=left.plugins[i];const auto& b=right.plugins[i];
+        if(a.plugin.key!=b.plugin.key||a.plugin.managedPaths!=b.plugin.managedPaths||a.installedRevision!=b.installedRevision||a.release.revision!=b.release.revision||a.release.version!=b.release.version||a.release.downloadUrl!=b.release.downloadUrl||a.release.sha256!=b.release.sha256||a.release.compressedBytes!=b.release.compressedBytes)return false;
+    }
     for(std::size_t i=0;i<left.core.size();++i)if(!sameQuickRelease(*left.core[i],*right.core[i]))return false;
     for(std::size_t i=0;i<left.maps.size();++i)
         if(left.maps[i].id!=right.maps[i].id||!sameQuickRelease(left.maps[i].release,right.maps[i].release))return false;
     return true;
+}
+inline bool appendQuickPluginUpdate(QuickUpdatePlan& plan,const WorkshopPlugin& plugin,const PluginRelease& release,const PluginInstallStatus& status,bool enabled){
+    if(!enabled||status.presence!=PluginPresence::Managed||release.revision<=status.installedRevision)return false;
+    if(std::any_of(plan.plugins.begin(),plan.plugins.end(),[&](const auto& p){return p.plugin.key==plugin.key;}))return false;
+    plan.plugins.push_back({plugin,release,status.installedVersion,status.installedRevision});
+    plan.rows.push_back({plugin.name,status.installedVersion,release.version,"App / plugin update",release.compressedBytes});return true;
 }
 inline int quickUpdateMaximumScroll(std::size_t rows) { return std::max(0,int(rows)*88-229); }
 }

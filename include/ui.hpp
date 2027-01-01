@@ -29,6 +29,7 @@ class Ui {
 public:
 #ifdef HQ_LAYOUT_PREVIEW
     void installLayoutPreview(int option);
+    void firstTimePreview(int step);
     const SupplyRun& waitingGamePreviewState() const { return supplyRun_; }
     void waitingGamePreviewFrame(std::uint32_t now) { renderWaitingGameFrame(now); }
 #endif
@@ -81,6 +82,9 @@ public:
                      const std::string& latest, const std::string& notice,
                      bool contentAllowed, bool hasUpdatePlan, bool reinstallAvailable,
                      bool inheritedRepairNeeded = false);
+    void batchReview(const GameInstall& install,const std::vector<QuickUpdateRow>& rows,
+                     const std::string& title,const std::string& note,int scroll=0);
+    void setWorkshopBatch(const std::vector<std::string>& keys){workshopBatchKeys_=keys;}
     void quickUpdate(const GameInstall& install, const std::vector<QuickUpdateRow>& rows,
                      bool coreCurrent = false, int scroll = 0);
     void installReview(const GameInstall& active, const std::string& latest,
@@ -119,7 +123,7 @@ public:
                             std::size_t selected = 0,int scrollOffset = 0,
                             const std::string& notice = {},bool installReady = false);
     void localPackages(const std::string& directory,const std::vector<SdPackageEntry>& entries,
-                       std::size_t selected,int scroll,const std::string& notice,bool resuming=false);
+                       std::size_t selected,int scroll,const std::string& notice,bool resuming=false,const std::vector<std::string>& chosen={});
     void pluginDetails(const WorkshopPlugin& plugin, const PluginRelease* release,
                        const PluginInstallStatus& status, bool autoUpdateEnabled,
                        int selectedAction, int scrollOffset, const std::string& notice,
@@ -134,6 +138,7 @@ public:
                        int selectedRow, int selectedColumn);
 
 private:
+    std::vector<std::string> workshopBatchKeys_;
     std::string workshopQuery_;
     WorkshopFilter workshopFilter_=WorkshopFilter::All;
     NetworkStats networkStats_;
@@ -237,7 +242,7 @@ private:
     void installSteps(int current);
     void directionIcon(SDL_Rect rect, std::uint32_t direction, SDL_Color color);
     void checkmark(SDL_Rect rect, SDL_Color color);
-    void primaryAction(SDL_Rect rect, const std::string& label, bool focused, bool enabled = true);
+    void primaryAction(SDL_Rect rect, const std::string& label, bool focused, bool enabled = true, const std::string& shortcut = "A");
     void artworkCover(SDL_Texture* texture, SDL_Rect rect);
     void footer(const std::vector<std::pair<std::string,std::string>>& actions,
                 bool subdued = true);

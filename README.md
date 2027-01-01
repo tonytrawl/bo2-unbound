@@ -191,3 +191,11 @@ The application source uses the [GNU GPLv3 license](LICENSE) (version 3 only). C
 Unbound HQ is an unofficial, fan-made homebrew project. It is not affiliated with, endorsed by, or sponsored by Activision, Treyarch, Nintendo, Pretendo Network, or any of their subsidiaries.
 
 Call of Duty, Black Ops II, Wii U, and related names and assets belong to their respective owners. You are responsible for using legally obtained game software and content.
+
+### Install several items together
+
+In Workshop, press **A** or tap an item to check it. Selections stay checked when you switch Custom Maps, Mods, and Apps/Plugins. Press **−** or choose **Review selected** to review the complete batch and install it with one confirmation. Use **X** on Apps/Plugins for its details and Auto-Update setting.
+
+For local packages, choose **Install ZIPs**, browse the SD card, and check multiple ZIPs—even across folders. The review lists their selection order; later ZIPs replace matching files from earlier ones. HQ keeps the source ZIPs and stops if a package cannot finish. Finish any saved repair before playing or starting another batch.
+
+The startup update review includes updates for installed custom maps and mods, along with Core/DLC updates. Supported apps/plugins with **Auto-Update enabled** join the same confirmation. Items you have not installed are not added automatically.

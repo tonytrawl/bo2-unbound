@@ -22,24 +22,29 @@ void estimateQuickUpdates(QuickUpdatePlan& plan){
         fill(plan.rows[index++],network);
     }
     for(const auto& map:plan.maps)fill(plan.rows[index++],saved(map.release)?0:map.release.compressedBytes);
+    for(const auto& app:plan.plugins){auto& row=plan.rows[index++];fill(row,app.release.compressedBytes);row.installSeconds=UpdateTimingHistory::seconds(row.bytes,history.sd,2*1024*1024);row.timingFromHistory=history.download>0&&history.sd>0;}
 }
 bool collectQuickUpdates(Ui& ui,const GameInstall& install,const InstallPreferences& saved,
                          const std::vector<Release>& releases,bool contentAllowed,bool settingsLoaded,
                          QuickUpdatePlan& plan,std::string& error){
-    plan={};error.clear();
-    if(!quickUpdateEligible(install,saved,settingsLoaded,contentAllowed,
-                            repairNeeded()||recoveryStatus!=CoreRecoveryLoadStatus::Missing))return true;
-    loadMapCatalog(ui);
-    std::string marker;
-    if(!readInstallState(install.update.root+"/"+config::VersionRelativePath,marker,error))return false;
-    std::vector<QuickMapState> maps;
-    for(const auto& pack:sessionMapCatalog){
-        auto version=installedMapVersion(install,marker,pack.id,error);
-        if(!error.empty())return false;
-        if(version.empty())continue;
-        maps.push_back({&pack,version});
+    plan={};plan.target=install;error.clear();
+    if(!contentAllowed||repairNeeded()||recoveryStatus!=CoreRecoveryLoadStatus::Missing)return true;
+    if(quickUpdateEligible(install,saved,settingsLoaded,contentAllowed,false)){
+        loadMapCatalog(ui);std::string marker;
+        if(!readInstallState(install.update.root+"/"+config::VersionRelativePath,marker,error))return false;
+        std::vector<QuickMapState> maps;
+        for(const auto& pack:sessionMapCatalog){auto version=installedMapVersion(install,marker,pack.id,error);if(!error.empty())return false;if(!version.empty())maps.push_back({&pack,version});}
+        for(const auto tab:{WorkshopTab::CustomMaps,WorkshopTab::Mods}){
+            loadWorkshopContent(ui,tab);refreshWorkshopContentVersions(install,tab);const auto& c=workshopContentCatalog(tab);
+            for(std::size_t i=0;i<c.items.size();++i)if(i<c.versions.size()&&!c.versions[i].empty())maps.push_back({&c.items[i],c.versions[i]});
+        }
+        plan=quickUpdatePlan(releases,install,maps,sdCoreVersion);
     }
-    plan=quickUpdatePlan(releases,install,maps,sdCoreVersion);
+    for(auto& app:sessionUpdatePlugins){
+        PluginInstallStatus status;std::string warning;
+        if(app.releaseReady&&shouldCheckPluginUpdateAtStartup(app.plugin,app.autoUpdateEnabled)&&inspectWorkshopPluginPresence(app.plugin,status,warning))
+            appendQuickPluginUpdate(plan,app.plugin,app.release,status,true);
+    }
     estimateQuickUpdates(plan);
     return true;
 }
@@ -76,23 +81,24 @@ InstallMenuResult runQuickUpdates(Ui& ui,GameInstall& install,GameInstall& autom
             scroll=0;redraw=true;continue;
         }
         if(buttons&button::A){
+            const bool hasContent=plan.hasGameContent();
             GameInstall validated=install;std::string error;
-            if(!runBackgroundOperation("Validate update destination",checking,[&](const ProgressCallback& relay){
+            if(hasContent&&!runBackgroundOperation("Validate update destination",checking,[&](const ProgressCallback& relay){
                 return applyInstallPreferences(validated,saved,error,relay,false);
             })){
                 install=validated;
                 waitModal(ui,"Update location unavailable",error+"\n\nNo update was started. Reconnect the saved storage or use Install settings.",true);
                 return InstallMenuResult::Back;
             }
-            refreshRecovery(true);
+            if(hasContent)refreshRecovery(true);
             std::vector<MapJob> pendingMaps;
-            if(!readMapPending(validated,pendingMaps,error)||!pendingMaps.empty())mapRepairPending=true;
-            if(!refreshInheritedRepair(ui,validated)||repairNeeded()||recoveryStatus!=CoreRecoveryLoadStatus::Missing){
+            if(hasContent&&(!readMapPending(validated,pendingMaps,error)||!pendingMaps.empty()))mapRepairPending=true;
+            if((hasContent&&!refreshInheritedRepair(ui,validated))||repairNeeded()||recoveryStatus!=CoreRecoveryLoadStatus::Missing){
                 install=validated;
                 waitModal(ui,"Finish the existing installation",unfinishedSummary()+"\n\nOpen Install settings to finish its exact saved installation before starting another update.",true);
                 return runInstallMenu(ui,install,automatic,saved,releases,contentAllowed,settingsLoaded,requestedSection);
             }
-            if(!quickUpdateEligible(validated,saved,settingsLoaded,contentAllowed,false)){
+            if(hasContent&&!quickUpdateEligible(validated,saved,settingsLoaded,contentAllowed,false)){
                 install=validated;
                 const auto official=officialUpdateWarning(install);
                 waitModal(ui,"Review the installation",official.empty()?"The saved installation needs attention before updating. No update was started.":official,true);
@@ -116,9 +122,13 @@ InstallMenuResult runQuickUpdates(Ui& ui,GameInstall& install,GameInstall& autom
             const bool previousInternetSource=useInternetPackageSource;useInternetPackageSource=false;
             ContentPrefetchScope prefetch(ui,plan.core,plan.maps,useInternetPackageSource);
             bool ok=plan.core.empty()||installCorePlan(ui,install,plan.core,error,false,true);
-            if(ok)ok=finishContentMigration(ui,install,error);
+            if(ok&&hasContent)ok=finishContentMigration(ui,install,error);
             if(ok)ok=installMapJobs(ui,install,plan.maps,error,true);
-            if(ok){std::string languageNotice;ok=syncLanguagePacks(ui,install,changedContentIds(plan.maps,!plan.core.empty()),languageNotice);if(!ok)error=languageNotice;else if(!languageNotice.empty())languagePackageStatus=languageNotice;}
+            if(ok&&hasContent){std::string languageNotice;ok=syncLanguagePacks(ui,install,changedContentIds(plan.maps,!plan.core.empty()),languageNotice);if(!ok)error=languageNotice;else if(!languageNotice.empty())languagePackageStatus=languageNotice;}
+            if(ok)for(const auto& app:plan.plugins){
+                PluginRuntime runtime;runtime.plugin=app.plugin;runtime.release=app.release;runtime.releaseReady=true;
+                if(!downloadAndInstallPlugin(ui,runtime,false,error)){ok=false;break;}
+            }
             useInternetPackageSource=previousInternetSource;
             if(ok){
                 lastSessionError.clear();refreshRecovery();

@@ -54,6 +54,10 @@ enum class TouchActionKind {
     CustomMapRow,
     CustomMapAction,
     PackageEntry,
+    BatchReview,
+    BatchClear,
+    WorkshopRefresh,
+    WorkshopDetails,
     PluginAction,
 };
 

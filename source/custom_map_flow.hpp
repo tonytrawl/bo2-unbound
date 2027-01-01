@@ -41,3 +41,10 @@ void refreshWorkshopContentVersions(const GameInstall& install,WorkshopTab tab){
         if(!error.empty())appendWarning(catalog.notice,"An installed content receipt could not be read.");
     }
 }
+
+unsigned installedWorkshopUpdateCount(Ui& ui,const GameInstall& install){
+    unsigned count=0;
+    for(const auto tab:{WorkshopTab::CustomMaps,WorkshopTab::Mods}){loadWorkshopContent(ui,tab);refreshWorkshopContentVersions(install,tab);const auto& c=workshopContentCatalog(tab);
+        for(std::size_t i=0;i<c.items.size();++i)if(i<c.versions.size()&&!c.versions[i].empty()&&mapPackRelease(c.items[i],c.versions[i]))++count;
+    }return count;
+}

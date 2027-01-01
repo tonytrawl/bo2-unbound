@@ -77,6 +77,12 @@ $(BUILD): runtime-content
 clean:
 	@rm -fr $(BUILD) $(TARGET).wuhb $(TARGET).rpx $(TARGET).elf
 test:
+	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/workshop_batch_flow_tests.cpp source/model.cpp -o workshop_batch_flow_tests
+	@./workshop_batch_flow_tests
+	@rm -f workshop_batch_flow_tests
+	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/batch_selection_tests.cpp source/model.cpp -o batch_selection_tests
+	@./batch_selection_tests
+	@rm -f batch_selection_tests
 	@python3 tests/workshop_inventory_flow_tests.py
 	@c++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude -Isource tests/language_packs_tests.cpp source/model.cpp -o language_packs_tests
 	@./language_packs_tests

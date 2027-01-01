@@ -70,7 +70,7 @@ unsigned installedMapUpdateCount(Ui& ui,const GameInstall& install){
         auto version=installedMapVersion(install,marker,pack.id,error);
         if(!version.empty()&&mapPackRelease(pack,version))++count;
     }
-    return count;
+    return count+installedWorkshopUpdateCount(ui,install)+pendingPluginUpdateCount();
 }
 
 bool chooseMapPacks(Ui& ui,const GameInstall& install,std::vector<MapJob>& jobs,bool reinstallSelected=false,std::uint64_t coreBytes=0,int* requestedSection=nullptr){

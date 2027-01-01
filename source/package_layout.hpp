@@ -71,5 +71,6 @@ struct LocalPackageInfo {
     std::string path,sha256;
     std::uint64_t compressedBytes=0,updateBytes=0,sdBytes=0;
     unsigned updateFiles=0,sdFiles=0;
+    std::vector<std::string> destinations={}; // Inspection-only; never serialized into recovery.
 };
 }

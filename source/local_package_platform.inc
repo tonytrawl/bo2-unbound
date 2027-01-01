@@ -68,6 +68,7 @@ bool inspectLocalPackage(const std::string& archive,const GameInstall& install,L
         }
         const auto key=lowerValue(target);
         if(key==lowerValue(archive)||!targets.insert(key).second){error="The ZIP duplicates a destination or replaces its own source file.";return false;}
+        info.destinations.push_back(target);
         if(route.area==PackageArea::Sd){++info.sdFiles;info.sdBytes+=item.size;}
         else{++info.updateFiles;info.updateBytes+=item.size;}
         if(progress)progress("Checking local package","File "+std::to_string(i+1)+" of "+std::to_string(count),-1);
