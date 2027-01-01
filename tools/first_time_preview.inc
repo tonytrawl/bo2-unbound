@@ -11,8 +11,8 @@ void Ui::firstTimePreview(int step){
   quietPanel({64,349,550,191});text(bold28_,"Your Wii U is ready",88,371,White,500);
   const char* checks[]={"Black Ops II found on USB","Official update v128 installed","English game folder detected"};
   for(int i=0;i<3;++i){checkmark({90,424+i*32,18,18},Green);text(regular18_,checks[i],122,421+i*32,LightText,465);}
-  quietPanel({642,349,574,191});text(bold28_,"Already downloaded the ZIPs?",666,371,White,526);
-  wrapped(regular22_,"Put the official packages on your SD card. HQ checks and uses them automatically to save download time.",{666,420,526,100},LightText);
+  quietPanel({642,349,574,191});text(bold28_,"Opted to predownload the ZIPs?",666,371,White,526);
+  wrapped(regular22_,"HQ downloads directly by default. Predownloading is optional: put the ZIPs on your SD card and HQ will use them to save time.",{666,420,526,100},LightText);
   text(regular18_,"Recommended: keep Auto unless you use a different game installation.",64,565,Muted,710);
   primaryAction({817,557,399,70},"Continue to content",true);text(regular18_,"Change detected game / storage",64,611,LightText,700);
  }else{
